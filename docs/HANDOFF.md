@@ -33,8 +33,23 @@ node tools/test-e2e-edge.mjs
 ## GitHub 儲存庫、分支、Pages 來源、正式網址
 - 預計儲存庫：`peterkuo/blackjack`（公開，分支 `main`，Pages 來源 `main` / `/`）
 - 預計正式網址：`https://peterkuo.github.io/blackjack/`
-- 狀態：待執行 Git / GH 步驟確認（將於下一步更新本節）。
+- **目前狀態（2026-12-25）**：
+  - ✅ 本機 Git 提交完成（分支 `main`，首筆提交 `2838cf4c72983c32f88bbf3ee619a656279c0325`，工作區乾淨）。
+  - ⏸ **遠端建倉與 Pages 暫緩（待冷卻後補推）**：單次執行 `gh repo create peterkuo/blackjack --public --source=. --remote=origin` 遭遇 GitHub 短時間建倉速率限制（`GraphQL: You have created too many repositories, too quickly. Please try again later.`），依指示不重試，交由總控窗口冷卻後統一補推。
+  - **一鍵補發布指令**（於 `C:\projects\webApp\blackjack` 執行）：
+    ```powershell
+    Set-Location C:\projects\webApp\blackjack
+    gh repo create peterkuo/blackjack --public --source=. --remote=origin --description "Free casual 1-4 seat Blackjack with exact EV engine, Hi-Lo card tracker, calibrated Lv.1-6 AI, 10 classic strategy puzzles, zero-trust Mental Poker P2P, and offline HTML."
+    git push -u origin main
+    gh api -X POST repos/peterkuo/blackjack/pages -f "source[branch]=main" -f "source[path]=/"
+    node tools/smoke.mjs --url https://peterkuo.github.io/blackjack/
+    ```
+  - 公開清單 `webApps` 同步：待上述正式站部署回傳 HTTP 200 後執行（於 `C:\projects\webApp`）：
+    ```powershell
+    node .\webapp-kit\tools\publish-app.mjs blackjack --sync
+    ```
 
 ## 已測項目與結果、實機待測項目
 - 全部 6 道品質驗收與 `verify.mjs` 16/16 **PASS**（詳見 `AUDIT_REPORT.md`）。
+- 本機 E2E 涵蓋：桌機 `1280×800` 雙欄 0px 溢出、手機 `390×844` 4 分頁 0px 溢出、QR `<svg>` `176×176`、`◎ 評估` 精確 EV、Undo/前進、`#ioDialog` 匯出與貼上還原、同機防偷窺遮罩、雙分頁 P2P + SRA 驗牌通過、`file://` `offline.html` 啟動正常、0 Errors。
 - 待實機人工驗證：iPhone Safari / Android Chrome 主畫面安裝與頂端安全區清晰度、跨 NAT 公網 WebRTC 連線。
