@@ -145,10 +145,10 @@
     r.maxSplits = Math.max(1, Math.min(3, Number(r.maxSplits) || 3));
     r.resplitAces = Boolean(r.resplitAces);
     r.penetration = Math.max(0.5, Math.min(0.85, Number(r.penetration) || 0.75));
-    r.minBet = Math.max(5, Math.round(Number(r.minBet) || 10));
-    r.maxBet = Math.max(r.minBet * 5, Math.round(Number(r.maxBet) || 500));
-    r.startChips = Math.max(r.minBet * 10, Math.round(Number(r.startChips) || 1000));
-    r.defaultBet = Math.max(r.minBet, Math.min(r.maxBet, Math.round(Number(r.defaultBet) || 50)));
+    r.minBet = Math.max(5, Math.round((Number.isFinite(Number(r.minBet)) && Number(r.minBet) > 0) ? Number(r.minBet) : 10));
+    r.maxBet = Math.max(r.minBet * 5, Math.round((Number.isFinite(Number(r.maxBet)) && Number(r.maxBet) > 0) ? Number(r.maxBet) : 500));
+    r.startChips = Math.max(r.minBet * 10, Math.round((Number.isFinite(Number(r.startChips)) && Number(r.startChips) > 0) ? Number(r.startChips) : 1000));
+    r.defaultBet = Math.max(r.minBet, Math.min(r.maxBet, Math.round((Number.isFinite(Number(r.defaultBet)) && Number(r.defaultBet) > 0) ? Number(r.defaultBet) : 50)));
     r.playerCount = Math.max(1, Math.min(4, Number(r.playerCount) || 1));
     r.allFaceUp = r.allFaceUp !== false;
     return r;
@@ -362,9 +362,24 @@
       log: [],
       puzzleId: o.puzzleId || null,
       cryptoVerified: null,
+      seq: 0,
+      controllerEpoch: 0,
+      lastReqIds: [],
       history: [],
       future: []
     };
+  }
+
+  function recordReqId(state, reqId) {
+    if (!Array.isArray(state.lastReqIds)) state.lastReqIds = [];
+    state.lastReqIds.push(reqId);
+    if (state.lastReqIds.length > 64) state.lastReqIds.shift();
+  }
+
+  function capLog(state) {
+    if (Array.isArray(state.log) && state.log.length > 240) {
+      state.log.splice(0, state.log.length - 200);
+    }
   }
 
   function cloneSnapshot(state) {
@@ -468,6 +483,8 @@
     state.future.push(cloneSnapshot(state));
     const snap = state.history.pop();
     restoreSnapshot(state, snap);
+    state.seq = (state.seq || 0) + 1;
+    state.controllerEpoch = (state.controllerEpoch || 0) + 1;
     return true;
   }
 
@@ -476,6 +493,8 @@
     state.history.push(cloneSnapshot(state));
     const snap = state.future.pop();
     restoreSnapshot(state, snap);
+    state.seq = (state.seq || 0) + 1;
+    state.controllerEpoch = (state.controllerEpoch || 0) + 1;
     return true;
   }
 
@@ -488,6 +507,20 @@
       state.shoeIndex = 0;
       state.shoeCount++;
       state.reshuffledThisRound = true;
+      const visibleNow = [];
+      for (const p of state.players) {
+        for (const h of p.hands) {
+          for (const c of h.cards) visibleNow.push(stdCard(c));
+        }
+      }
+      if (state.dealer.holeHidden) {
+        if (state.dealer.cards.length > 0) visibleNow.push(stdCard(state.dealer.cards[0]));
+      } else {
+        for (const c of state.dealer.cards) visibleNow.push(stdCard(c));
+      }
+      state.seenCards = visibleNow;
+      state.tcHistory = [0];
+      state.log.push({ kind: 'shuffle', shoeCount: state.shoeCount });
     }
     const card = stdCard(state.shoe[state.shoeIndex++]);
     state.roundDealtLog.push(card);
@@ -519,11 +552,14 @@
   function freeRebuy(state, seatIdx, amount) {
     const seat = state.players[seatIdx];
     if (!seat) return false;
-    const target = roundChips(amount || state.rules.startChips);
+    const raw = Number(amount);
+    const target = roundChips(Number.isFinite(raw) && raw >= state.rules.minBet ? raw : state.rules.startChips);
     if (seat.chips >= state.rules.minBet) return false;
     seat.chips = target;
     seat.pendingBet = Math.min(state.rules.defaultBet, target);
     state.log.push({ kind: 'rebuy', seat: seatIdx, amount: target });
+    capLog(state);
+    state.seq = (state.seq || 0) + 1;
     return true;
   }
 
@@ -531,9 +567,12 @@
     if (state.phase !== 'betting' && state.phase !== 'resolved') return false;
     const seat = state.players[seatIdx];
     if (!seat) return false;
-    const clamped = Math.max(state.rules.minBet, Math.min(state.rules.maxBet, Math.min(seat.chips, Math.round(Number(amount) || state.rules.minBet))));
+    const raw = Number(amount);
+    if (!Number.isFinite(raw)) return false;
+    const clamped = Math.max(state.rules.minBet, Math.min(state.rules.maxBet, Math.min(seat.chips, Math.round(raw))));
     if (seat.chips < state.rules.minBet) return false;
     seat.pendingBet = roundChips(clamped);
+    state.seq = (state.seq || 0) + 1;
     return true;
   }
 
@@ -559,12 +598,30 @@
     state.dealer = { cards: [], holeHidden: true, result: null };
     state.activeSeat = 0;
     state.activeHand = 0;
+    state.seq = (state.seq || 0) + 1;
     return true;
   }
 
   function dealRound(state, opts) {
     const o = opts || {};
+    const reqKey = (o.reqId !== undefined && o.reqId !== null && o.reqId !== '') ? String(o.reqId) : null;
+    if (reqKey && Array.isArray(state.lastReqIds) && state.lastReqIds.includes(reqKey)) {
+      return { ok: true, deduped: true, phase: state.phase };
+    }
+    if (typeof o.seq === 'number' && Number.isFinite(o.seq) && o.seq < (state.seq || 0)) {
+      return { ok: true, stale: true, phase: state.phase };
+    }
+    if (typeof o.controllerEpoch === 'number' && Number.isFinite(o.controllerEpoch) && o.controllerEpoch < (state.controllerEpoch || 0)) {
+      return { ok: true, stale: true, phase: state.phase };
+    }
     if (state.phase !== 'betting' && state.phase !== 'resolved') return { ok: false, error: 'invalid_phase' };
+    // Pre-validate all seats before mutating history, roundNo, or chips
+    for (let i = 0; i < state.players.length; i++) {
+      const p = state.players[i];
+      if (p.chips < state.rules.minBet && p.isHuman && !o.autoRebuy) {
+        return { ok: false, error: 'insufficient_chips', seat: i };
+      }
+    }
     if (!o.skipUndo && state.roundNo > 0) pushUndo(state, false);
     if (!o.keepShoe) maybeReshuffleBeforeRound(state, o.rng);
 
@@ -580,15 +637,12 @@
     for (let i = 0; i < state.players.length; i++) {
       const p = state.players[i];
       if (p.chips < state.rules.minBet) {
-        if (!p.isHuman || o.autoRebuy) {
-          p.chips = state.rules.startChips;
-          state.log.push({ kind: 'rebuy', seat: i, amount: state.rules.startChips });
-        } else {
-          return { ok: false, error: 'insufficient_chips', seat: i };
-        }
+        p.chips = state.rules.startChips;
+        state.log.push({ kind: 'rebuy', seat: i, amount: state.rules.startChips });
       }
-      const chosen = o.bets && o.bets[i] !== undefined ? o.bets[i] : p.pendingBet;
-      const bet = roundChips(Math.max(state.rules.minBet, Math.min(state.rules.maxBet, Math.min(p.chips, chosen))));
+      const rawChosen = o.bets && o.bets[i] !== undefined ? Number(o.bets[i]) : Number(p.pendingBet);
+      const chosen = Number.isFinite(rawChosen) ? rawChosen : (Number.isFinite(Number(p.pendingBet)) ? Number(p.pendingBet) : state.rules.defaultBet);
+      const bet = roundChips(Math.max(state.rules.minBet, Math.min(state.rules.maxBet, Math.min(p.chips, Math.round(chosen)))));
       p.roundStartChips = roundChips(p.chips);
       p.pendingBet = bet;
       p.chips = roundChips(p.chips - bet);
@@ -600,6 +654,9 @@
     }
     state.roundBets = state.players.map(p => p.pendingBet);
     state.log.push({ kind: 'round_start', roundNo: state.roundNo, bets: state.roundBets.slice() });
+    capLog(state);
+    state.seq = (state.seq || 0) + 1;
+    if (reqKey) recordReqId(state, reqKey);
 
     // Deal round 1: players then dealer upcard
     for (let i = 0; i < state.players.length; i++) {
@@ -741,7 +798,7 @@
           // Half bet already refunded at surrender time
           outcome = 'surrender';
           returnAmt = 0;
-          net = roundChips(-(h.bet / 2));
+          net = roundChips(roundChips(h.bet / 2) - h.bet);
         } else if (ev.isBust) {
           outcome = 'bust';
           returnAmt = 0;
@@ -803,6 +860,7 @@
       dealerBust: dEval.isBust,
       nets: state.players.map(p => p.roundNet)
     });
+    capLog(state);
   }
 
   function getLegalActions(state) {
@@ -842,10 +900,23 @@
 
   function applyAction(state, action, opts) {
     const o = opts || {};
+    const reqKey = (o.reqId !== undefined && o.reqId !== null && o.reqId !== '') ? String(o.reqId) : null;
+    // Idempotency / stale-seq / epoch checks run BEFORE legal/terminal checks (#15)
+    if (reqKey && Array.isArray(state.lastReqIds) && state.lastReqIds.includes(reqKey)) {
+      return { ok: true, deduped: true, phase: state.phase };
+    }
+    if (typeof o.seq === 'number' && Number.isFinite(o.seq) && o.seq < (state.seq || 0)) {
+      return { ok: true, stale: true, phase: state.phase };
+    }
+    if (typeof o.controllerEpoch === 'number' && Number.isFinite(o.controllerEpoch) && o.controllerEpoch < (state.controllerEpoch || 0)) {
+      return { ok: true, stale: true, phase: state.phase };
+    }
     const legal = getLegalActions(state);
     if (!legal.includes(action)) return { ok: false, error: 'illegal_action', action, legal };
 
     if (!o.skipUndo) pushUndo(state, false);
+    state.seq = (state.seq || 0) + 1;
+    if (reqKey) recordReqId(state, reqKey);
 
     if (state.phase === 'insurance') {
       const s = state.activeSeat;
@@ -938,10 +1009,32 @@
     const dealerVisible = state.dealer.holeHidden
       ? (state.dealer.cards.length ? [state.dealer.cards[0]] : [])
       : state.dealer.cards.slice();
-    const shoeStats = computeShoeStats(state.seenCards, state.rules.decks);
     const hideOtherPlayers = state.rules.allFaceUp === false &&
       state.phase !== 'resolved' && state.phase !== 'dealer' &&
       viewerSeat !== null && viewerSeat !== undefined;
+    let visibleSeen = state.seenCards.slice();
+    if (hideOtherPlayers) {
+      const hiddenPool = [];
+      state.players.forEach((p, idx) => {
+        if (idx === viewerSeat) return;
+        for (const h of p.hands) {
+          for (const c of h.cards) {
+            if (c !== null && c !== undefined && c >= 0) hiddenPool.push(stdCard(c));
+          }
+        }
+      });
+      if (hiddenPool.length) {
+        const filtered = [];
+        for (let i = visibleSeen.length - 1; i >= 0; i--) {
+          const c = stdCard(visibleSeen[i]);
+          const hi = hiddenPool.indexOf(c);
+          if (hi !== -1) hiddenPool.splice(hi, 1);
+          else filtered.push(visibleSeen[i]);
+        }
+        visibleSeen = filtered.reverse();
+      }
+    }
+    const shoeStats = computeShoeStats(visibleSeen, state.rules.decks);
 
     return {
       rules: Object.assign({}, state.rules),
@@ -950,7 +1043,7 @@
       shoeCount: state.shoeCount,
       reshuffledThisRound: state.reshuffledThisRound,
       shoeStats,
-      seenCards: state.seenCards.slice(),
+      seenCards: visibleSeen,
       tcHistory: state.tcHistory.slice(),
       dealer: {
         visibleCards: dealerVisible,

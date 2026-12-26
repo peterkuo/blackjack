@@ -48,11 +48,20 @@
       delete cleanState.shoe;
       delete cleanState.shoeOrder;
       delete cleanState.deck;
+      delete cleanState.seed;
+      delete cleanState.history;
+      delete cleanState.future;
+      delete cleanState.log;
+      delete cleanState.roundDealtLog;
+      delete cleanState.roundActions;
+      delete cleanState.seenPrefix;
+      delete cleanState.lastReqIds;
       if (cleanState.dealer && cleanState.dealer.holeHidden) {
         const cleanDealer = Object.assign({}, cleanState.dealer);
         const cards = Array.isArray(cleanDealer.cards) ? cleanDealer.cards : [];
         cleanDealer.cards = cards.length > 0 ? [cards[0], null] : [];
         cleanDealer.visibleCards = cards.length > 0 ? [cards[0]] : [];
+        cleanDealer.result = null;
         delete cleanDealer.holeCard;
         cleanState.dealer = cleanDealer;
       }
@@ -62,7 +71,8 @@
           if (cleanState.phase !== 'resolved' && cleanState.phase !== 'dealer') {
             clone.hands = (clone.hands || []).map(h => Object.assign({}, h, {
               cards: (h.cards || []).map(() => null),
-              cardCount: (h.cards || []).length
+              cardCount: (h.cards || []).length,
+              eval: null
             }));
           }
           return clone;
@@ -100,6 +110,7 @@
       this.bc = null;
       this.ws = null;
       this.heartbeatTimer = null;
+      this.closeTimers = [];
       this.closed = false;
       this.seq = 0;
     }
@@ -289,7 +300,8 @@
             if (entry.role === 'spectator') {
               if (this.spectatorIds.size >= MAX_SPECTATORS) {
                 entry.send({ type: '_rejected', reason: 'spectator_full' });
-                setTimeout(() => pc.close(), 120);
+                const closeTid = setTimeout(() => { try { pc.close(); } catch { /* ignore */ } }, 120);
+                this.closeTimers.push(closeTid);
                 return;
               }
               this.spectatorIds.add(remoteId);
@@ -379,7 +391,11 @@
 
     close() {
       this.closed = true;
-      if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+      if (this.heartbeatTimer) { clearInterval(this.heartbeatTimer); this.heartbeatTimer = null; }
+      if (Array.isArray(this.closeTimers)) {
+        for (const tid of this.closeTimers) clearTimeout(tid);
+        this.closeTimers.length = 0;
+      }
       for (const entry of this.conns.values()) {
         try { entry.close(); } catch { /* ignore */ }
       }

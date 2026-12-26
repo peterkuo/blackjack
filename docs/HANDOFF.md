@@ -57,4 +57,20 @@ node tools/test-e2e-edge.mjs
   - 首屏 80/20 減法與鍵盤流：1 席單人桌自動隱藏無效的 `#levelSelect`、移除重複的 `#dealerRulePill` 與 `？說明` 內重複外觀設定，新增桌機快捷鍵（`H/S/D/P/R/Enter/Space/Z/Y/E/?`）。
   - P2P／SRA 誠實化與補齊：移除 8 副牌 `312` 張截斷、將 SRA 證明 `bjk_proof` 廣播交由 Guest 端獨立 `verifyProofBundle` 驗牌、支援 2–4 席自動配座、接通 90 秒斷線重連窗口與跨端悔棋同意請求，並修復 `#modeDialog` 的 `pendingMode` 閉包、規則預設亮起同步與建房自動收合。
   - 驗證結果：`verify.mjs` 16/16、`test-differential.mjs`、`test-properties.mjs`、`test-mutation.mjs` 12/12、`test-crypto-p2p.mjs`、`test-e2e-edge.mjs`（含桌機／手機 0px 溢出與新增回歸斷言）、`stability-lint.mjs`（0 error / 0 warn）、`stability-smoke.mjs`（5/5 gates）全數 **PASS**。
+- **QA 七點式靜態審查 ＋ 千局壓測（2026-12-26）**：
+  - 新增 `tools/state-test.mjs`（串接 `../../webapp-kit/tools/shared-invariants.mjs`），固定 Seed 連跑 1,000 局涵蓋 `1D/2D/4D/6D/8D`、`S17/H17`、`3:2/6:5`、`DAS`、晚投降、保險、五張過關、1～4 席、`allFaceUp: true/false`、10% 重複 `reqId` 冪等、10% 舊 `seq` 亂序丟棄、5% 斷線重連 `controllerEpoch` 切換、每 5 步 JSON 序列化往返與資訊隔離／觀戰端脫敏、整數分幣籌碼與牌張守恆、每 100 局記憶體穩定檢查。
+  - 最小局部 Diff 修復 10 項缺陷：
+    1. `blackjack-core.js`：`dealRound` 改為全席籌碼預檢通過後才寫入 `history`/`roundNo`/扣款，消除多人開局中途失敗的部分扣款漏洞。
+    2. `blackjack-core.js`：`normalizeRules`/`freeRebuy`/`setBet`/`dealRound` 補上 `Number.isFinite` 防 `NaN`/`Infinity` 穿透；晚投降結算改用 `roundChips(roundChips(h.bet / 2) - h.bet)` 保證分幣守恆。
+    3. `blackjack-core.js`：補齊純 JSON `seq`/`controllerEpoch`/`lastReqIds`（於終局與合法性檢查前驗證冪等／亂序／控制權版本；`undo`/`redo` 單調遞增 `seq` 與 `controllerEpoch` 不回退）。
+    4. `blackjack-core.js`：局中緊急重洗（1D 4 席可觸發）重置 `seenCards` 為當下可見桌面牌並補記 `shuffle`，且 `capLog` 限制 `state.log` 上限避免長期記憶體膨脹。
+    5. `blackjack-core.js`：`allFaceUp === false` 時 `getVisibleState` 同步從 `seenCards` 移除他席蓋牌並重算 `shoeStats`。
+    6. `p2p-net.js`：`filterSpectatorMessage` 補刪 `seed`/`history`/`future`/`log`/`roundDealtLog`/`roundActions`/`seenPrefix`/`lastReqIds`、`holeHidden` 清 `dealer.result`、`allFaceUp === false` 遮罩 `eval: null`，`close()` 清理 `heartbeatTimer` 與 `closeTimers`。
+    7. `app.js`：P2P Host 對 `bjk_action`/`bjk_set_bet`/`bjk_handover_keys`/`bjk_undo_req` 強制查驗 `p2pSeatByPeer.get(fromPeer)`（禁信客端 `msg.seat`）並驗證 `bjk_undo_resp`；Guest 附帶 `reqId`/`seq`/`controllerEpoch` 與回合連點鎖並丟棄舊 `rs.seq`；`broadcastP2PState` 逐席過濾；`applyRemoteState` 設 `g.shoe = []`；滿席拒絕額外玩家 `room_full`。
+    8. `app.js`：`scheduleAiTurn` 綁定 `controllerEpoch`/`seq`/`roundNo` 防舊計時器幽靈代打；重連／離席／90s 逾時接管／交棒一律取消舊計時器並遞增 `controllerEpoch` 與 `seq`。
+    9. `app.js`：Guest/Spectator 封鎖並停用 `#newRoundBtn`/`#mNewRoundBtn`/`#rebuyBtn`/`handleRedoClick`，禁止對脫敏快照誤呼 `Core.abortRound()`/`Core.freeRebuy()`。
+    10. `app.js`：新增集中式 `cleanup()`（綁定 `beforeunload` 與 `loadPuzzle`）、`undoReqDialog` 關閉清理，P2P 結算標題改取 `mySeat`。
+  - `[KNOWN_BUGS_CANDIDATE]` P2P 房主必須以 `fromPeer` 綁定表驗席（禁信 `msg.seat`），且隱私／觀戰過濾除遮罩 `cards` 外須同步清除衍生 `eval` 與 `seenCards` 側通道。
+  - `[KNOWN_BUGS_CANDIDATE]` 多人開局 `dealRound` 必須全席唯讀預檢籌碼通過後才允許推入 `history`、遞增 `roundNo` 或扣款，避免後席不足導致前席已扣款之半殘狀態。
+  - 驗證結果：`node tools/state-test.mjs`（`PASS: [blackjack] 1000 games, 0 errors`）、`offline.mjs` 重建、`verify.mjs` 16/16、`stability-lint.mjs`（0 error / 0 warn）、`test-properties.mjs`、`test-differential.mjs`、`test-mutation.mjs` 12/12、`test-crypto-p2p.mjs`、`test-e2e-edge.mjs` 全數 **PASS**。
 - 待實機人工驗證：iPhone Safari / Android Chrome 主畫面安裝與頂端安全區清晰度、跨 NAT 公網 WebRTC 連線。
