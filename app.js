@@ -160,11 +160,25 @@
 
   function seatDisplayName(seat) {
     if (!seat) return '';
-    if (appState.mode === 'solo' || appState.mode === 'puzzle') {
-      if (seat.index === 0 && seat.isHuman) return t('seatYou');
+    const playerCount = appState.game ? appState.game.players.length : 1;
+    const numberedPlayer = t('seatPlayer') + ' ' + (seat.index + 1);
+    if (appState.mode === 'p2p') {
+      if (seat.isHuman) {
+        return seat.index === appState.mySeat
+          ? t('seatSelfFmt', { name: numberedPlayer, you: t('seatYou') })
+          : numberedPlayer;
+      }
       return t('seatAi') + ' ' + (seat.index + 1) + ' (Lv.' + seat.aiLevel + ')';
     }
-    return seat.isHuman ? (t('seatPlayer') + ' ' + (seat.index + 1)) : (t('seatAi') + ' ' + (seat.index + 1));
+    if (appState.mode === 'solo' || appState.mode === 'puzzle') {
+      if (seat.index === 0 && seat.isHuman) {
+        return playerCount >= 2
+          ? t('seatSelfFmt', { name: numberedPlayer, you: t('seatYou') })
+          : t('seatYou');
+      }
+      return t('seatAi') + ' ' + (seat.index + 1) + ' (Lv.' + seat.aiLevel + ')';
+    }
+    return seat.isHuman ? numberedPlayer : (t('seatAi') + ' ' + (seat.index + 1));
   }
 
   function fmtNet(v) {
@@ -889,6 +903,7 @@
     const pill = el('evalStatusTag');
     pill.textContent = appState.evalOn ? t('evalOn') : t('evalOff');
     pill.classList.toggle('on', appState.evalOn);
+    pill.setAttribute('aria-pressed', String(appState.evalOn));
   }
 
   function renderDealer(vs) {
@@ -1022,7 +1037,7 @@
     const mobileBar = el('mobileEvalBar');
 
     const activeSeat = vs.players[vs.activeSeat] || vs.players[0];
-    const hero = vs.players[0];
+    const hero = vs.players[appState.mode === 'p2p' ? appState.mySeat : 0] || vs.players[0];
     if (hero) {
       selfSum.replaceChildren();
       const s1 = document.createElement('span');
@@ -1654,6 +1669,9 @@
     };
 
     el('resultNextBtn').onclick = dealNextHand;
+    el('resultCloseBtn').onclick = () => {
+      if (appState.game) { appState.resultDismissedRound = appState.game.roundNo; renderAll(); }
+    };
     el('resultReplayBtn').onclick = () => {
       if (appState.game) { appState.resultDismissedRound = appState.game.roundNo; renderAll(); }
     };
@@ -1714,6 +1732,7 @@
       }
     }
     el('evalToggleBtn').onclick = toggleEval;
+    el('evalStatusTag').onclick = toggleEval;
     el('newRoundBtn').onclick = handleNewRoundClick;
     if (el('mUndoBtn')) el('mUndoBtn').onclick = handleUndoClick;
     if (el('mRedoBtn')) el('mRedoBtn').onclick = handleRedoClick;

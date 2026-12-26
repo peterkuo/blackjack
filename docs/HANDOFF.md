@@ -73,4 +73,10 @@ node tools/test-e2e-edge.mjs
   - `[KNOWN_BUGS_CANDIDATE]` P2P 房主必須以 `fromPeer` 綁定表驗席（禁信 `msg.seat`），且隱私／觀戰過濾除遮罩 `cards` 外須同步清除衍生 `eval` 與 `seenCards` 側通道。
   - `[KNOWN_BUGS_CANDIDATE]` 多人開局 `dealRound` 必須全席唯讀預檢籌碼通過後才允許推入 `history`、遞增 `roundNo` 或扣款，避免後席不足導致前席已扣款之半殘狀態。
   - 驗證結果：`node tools/state-test.mjs`（`PASS: [blackjack] 1000 games, 0 errors`）、`offline.mjs` 重建、`verify.mjs` 16/16、`stability-lint.mjs`（0 error / 0 warn）、`test-properties.mjs`、`test-differential.mjs`、`test-mutation.mjs` 12/12、`test-crypto-p2p.mjs`、`test-e2e-edge.mjs` 全數 **PASS**。
+- **UI/Layout 規範對齊（2026-12-27，對齊 `POKER-GAME-SPEC.md` 最新修訂）**：
+  - 桌機 `>= 960px` 改採 CSS Grid ＋ `.workspace { display: contents }`，將 `.topbar` 收進右側欄（`308px–344px`）最上方，左側牌桌頂部對齊並 100% 滿屏，並將 `@media (min-width: 960px)` 置於基礎樣式之後以自適應放大牌面（1280×800 實測莊家 `102px`／玩家 `118px`、`.pane-table` top `10px`、右側欄 `344px`、0px 溢出、無裁切）；手機 `<= 959px` 維持精簡頂列＋滿版牌桌＋4 分頁與 `0px` 水平溢出。
+  - 多人桌座位與玩家標示對齊：2～4 席與 P2P 模式下統一以 `seatSelfFmt`（18 語系同步補齊 `seatYou`／`seatPlayer`／`seatAi`／`seatSelfFmt`）於牌桌座位、計分板、對局紀錄、結算明細與 `#selfSummary` 標示如「玩家 1（你）」／`Player 1 (You)`（P2P 客端 `#selfSummary` 同步改顯示 `mySeat`）。
+  - 消滅偽按鈕與補齊結算關閉鍵：`#evalStatusTag` 由 `<span>` 改為可點擊切換的 `<button aria-pressed>`（同步切換評估開關與文字／UI）；`#roundResult` 補上右上角低調 `×` 關閉鈕（`#resultCloseBtn`，支援 RTL 鏡像與手機 `44×44px` 觸控尺寸）方便關閉檢視殘餘牌面。
+  - `.pcard-svg` 設 `pointer-events: none` 防裝飾牌圖攔截點擊。
+  - 驗證結果：`node tools/offline.mjs`、`verify.mjs` 16/16、`stability-lint.mjs`（0 error / 0 warn）、`test-e2e-edge.mjs`（含桌機 1280×800 左側頂對齊與放大牌面、4 席標籤一致性、`#evalStatusTag` 點擊切換、`#resultCloseBtn` 關閉與 hit-test、桌機按鈕無遮擋、`de`/`ar` 0px 溢出、手機 390×844 0px 溢出、P2P 雙分頁 SRA 與 `offline.html` `file://`）全數 **PASS**。
 - 待實機人工驗證：iPhone Safari / Android Chrome 主畫面安裝與頂端安全區清晰度、跨 NAT 公網 WebRTC 連線。

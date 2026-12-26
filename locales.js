@@ -168,6 +168,7 @@
     seatYou: 'You',
     seatPlayer: 'Player',
     seatAi: 'AI',
+    seatSelfFmt: '{name} ({you})',
     roleHuman: 'Human',
     roleHostAi: 'Host AI',
     runningCount: 'Running',
@@ -406,6 +407,7 @@
     seatYou: '你',
     seatPlayer: '玩家',
     seatAi: '電腦',
+    seatSelfFmt: '{name}（{you}）',
     roleHuman: '真人',
     roleHostAi: '房主代算 AI',
     runningCount: '流水數',
@@ -611,6 +613,7 @@
     fatalTitle: '发生未预期错误',
     resetAndReload: '重置设置并重载',
     reloadOnly: '重新加载',
+    seatAi: '电脑',
     runningCount: '流水数',
     trueCount: '真数 TC',
     decksLeft: '剩余副数',
@@ -639,7 +642,8 @@
       download: 'オフライン HTML を保存',
       downloadHelp: '単一の HTML ファイル（Ctrl+S / ⌘S）を保存してオフラインで利用できます。',
       fixedVersion: '固定バージョンのオフライン HTML ファイルです。自動更新はされません。',
-      moreApps: 'TaiOne の他のアプリを見る ↗'
+      moreApps: 'TaiOne の他のアプリを見る ↗',
+      seatYou: 'あなた', seatPlayer: 'プレイヤー', seatAi: 'AI', seatSelfFmt: '{name}（{you}）'
     }),
     ko: mkLocale({
       appTitle: '블랙잭', dealerLabel: '딜러', hit: '히트', stand: '스탠드',
@@ -652,7 +656,8 @@
       download: '오프라인 HTML 저장',
       downloadHelp: '단일 HTML 파일(Ctrl+S / ⌘S)을 저장해 오프라인에서 실행할 수 있습니다.',
       fixedVersion: '고정 버전 오프라인 HTML 파일이며 온라인에서도 자동 업데이트되지 않습니다.',
-      moreApps: 'TaiOne의 다른 앱 보기 ↗'
+      moreApps: 'TaiOne의 다른 앱 보기 ↗',
+      seatYou: '나', seatPlayer: '플레이어', seatAi: 'AI', seatSelfFmt: '{name} ({you})'
     }),
     es: mkLocale({
       appTitle: 'Blackjack', dealerLabel: 'Crupier', hit: 'Pedir', stand: 'Plantarse',
@@ -665,7 +670,8 @@
       download: 'Descargar HTML sin conexión',
       downloadHelp: 'Guarda un archivo HTML portátil (Ctrl+S / ⌘S) para jugar sin conexión.',
       fixedVersion: 'Copia HTML sin conexión fija: no se actualiza automáticamente.',
-      moreApps: 'Explorar otras apps de TaiOne ↗'
+      moreApps: 'Explorar otras apps de TaiOne ↗',
+      seatYou: 'Tú', seatPlayer: 'Jugador', seatAi: 'IA', seatSelfFmt: '{name} ({you})'
     }),
     pt: mkLocale({
       appTitle: 'Blackjack', dealerLabel: 'Crupiê', hit: 'Pedir', stand: 'Parar',
@@ -678,7 +684,8 @@
       download: 'Baixar HTML offline',
       downloadHelp: 'Salve um único arquivo HTML (Ctrl+S / ⌘S) para jogar offline.',
       fixedVersion: 'Cópia HTML offline fixa: não atualiza automaticamente.',
-      moreApps: 'Explorar outros apps de TaiOne ↗'
+      moreApps: 'Explorar outros apps de TaiOne ↗',
+      seatYou: 'Você', seatPlayer: 'Jogador', seatAi: 'IA', seatSelfFmt: '{name} ({you})'
     }),
     fr: mkLocale({
       appTitle: 'Blackjack', dealerLabel: 'Croupier', hit: 'Tirer', stand: 'Rester',
@@ -691,7 +698,8 @@
       download: 'Télécharger le HTML hors ligne',
       downloadHelp: 'Enregistrez un fichier HTML autonome (Ctrl+S / ⌘S) pour jouer hors ligne.',
       fixedVersion: 'Copie HTML hors ligne fixe : aucune mise à jour automatique.',
-      moreApps: 'Découvrir les autres apps de TaiOne ↗'
+      moreApps: 'Découvrir les autres apps de TaiOne ↗',
+      seatYou: 'Vous', seatPlayer: 'Joueur', seatAi: 'IA', seatSelfFmt: '{name} ({you})'
     }),
     de: mkLocale({
       appTitle: 'Blackjack', dealerLabel: 'Dealer', hit: 'Karte', stand: 'Stehen',
@@ -704,7 +712,8 @@
       download: 'Offline-HTML herunterladen',
       downloadHelp: 'Speichere eine einzelne HTML-Datei (Ctrl+S / ⌘S) für Offline-Nutzung.',
       fixedVersion: 'Feste Offline-HTML-Kopie — wird auch online nicht automatisch aktualisiert.',
-      moreApps: 'Weitere Apps von TaiOne entdecken ↗'
+      moreApps: 'Weitere Apps von TaiOne entdecken ↗',
+      seatYou: 'Du', seatPlayer: 'Spieler', seatAi: 'KI', seatSelfFmt: '{name} ({you})'
     }),
     it: mkLocale({
       appTitle: 'Blackjack', dealerLabel: 'Banco', hit: 'Carta', stand: 'Stai',
@@ -717,7 +726,8 @@
       download: 'Scarica HTML offline',
       downloadHelp: 'Salva un unico file HTML (Ctrl+S / ⌘S) per giocare offline.',
       fixedVersion: 'Copia HTML offline fissa: non si aggiorna automaticamente.',
-      moreApps: 'Scopri le altre app di TaiOne ↗'
+      moreApps: 'Scopri le altre app di TaiOne ↗',
+      seatYou: 'Tu', seatPlayer: 'Giocatore', seatAi: 'IA', seatSelfFmt: '{name} ({you})'
     }),
     ru: mkLocale({
       appTitle: 'Блэкджек', dealerLabel: 'Дилер', hit: 'Ещё', stand: 'Хватит',
@@ -730,7 +740,8 @@
       download: 'Скачать офлайн HTML',
       downloadHelp: 'Сохраните один файл HTML (Ctrl+S / ⌘S) для игры без интернета.',
       fixedVersion: 'Фиксированная офлайн-копия HTML: не обновляется автоматически.',
-      moreApps: 'Другие приложения TaiOne ↗'
+      moreApps: 'Другие приложения TaiOne ↗',
+      seatYou: 'Вы', seatPlayer: 'Игрок', seatAi: 'ИИ', seatSelfFmt: '{name} ({you})'
     }),
     tr: mkLocale({
       appTitle: 'Blackjack', dealerLabel: 'Krupiye', hit: 'Kart çek', stand: 'Kal',
@@ -743,7 +754,8 @@
       download: 'Çevrimdışı HTML indir',
       downloadHelp: 'Çevrimdışı oynamak için tek bir HTML dosyası (Ctrl+S / ⌘S) kaydedin.',
       fixedVersion: 'Sabit çevrimdışı HTML kopyası: çevrimiçi olsa da otomatik güncellenmez.',
-      moreApps: 'TaiOne uygulamalarını keşfet ↗'
+      moreApps: 'TaiOne uygulamalarını keşfet ↗',
+      seatYou: 'Sen', seatPlayer: 'Oyuncu', seatAi: 'YZ', seatSelfFmt: '{name} ({you})'
     }),
     ar: mkLocale({
       appTitle: 'بلاك جاك', dealerLabel: 'الموزع', hit: 'سحب', stand: 'توقف',
@@ -756,7 +768,8 @@
       download: 'تنزيل HTML للعمل دون اتصال',
       downloadHelp: 'احفظ ملف HTML واحدًا (Ctrl+S / ⌘S) للتشغيل دون اتصال.',
       fixedVersion: 'نسخة HTML ثابتة دون اتصال ولا تتحدث تلقائيًا.',
-      moreApps: 'استكشف تطبيقات TaiOne الأخرى ↗'
+      moreApps: 'استكشف تطبيقات TaiOne الأخرى ↗',
+      seatYou: 'أنت', seatPlayer: 'لاعب', seatAi: 'ذكاء', seatSelfFmt: '{name} ({you})'
     }),
     hi: mkLocale({
       appTitle: 'ब्लैकजैक', dealerLabel: 'डीलर', hit: 'हिट', stand: 'स्टैंड',
@@ -769,7 +782,8 @@
       download: 'ऑफ़लाइन HTML डाउनलोड करें',
       downloadHelp: 'ऑफ़लाइन खेलने के लिए एक HTML फ़ाइल (Ctrl+S / ⌘S) सहेजें।',
       fixedVersion: 'स्थिर ऑफ़लाइन HTML कॉपी — यह ऑनलाइन होने पर भी स्वतः अपडेट नहीं होती।',
-      moreApps: 'TaiOne के अन्य ऐप देखें ↗'
+      moreApps: 'TaiOne के अन्य ऐप देखें ↗',
+      seatYou: 'आप', seatPlayer: 'खिलाड़ी', seatAi: 'AI', seatSelfFmt: '{name} ({you})'
     }),
     bn: mkLocale({
       appTitle: 'ব্ল্যাকজ্যাক', dealerLabel: 'ডিলার', hit: 'হিট', stand: 'স্ট্যান্ড',
@@ -782,7 +796,8 @@
       download: 'অফলাইন HTML ডাউনলোড',
       downloadHelp: 'অফলাইনে খেলতে একটি HTML ফাইল (Ctrl+S / ⌘S) সংরক্ষণ করুন।',
       fixedVersion: 'স্থির অফলাইন HTML কপি — অনলাইনে থাকলেও স্বয়ংক্রিয়ভাবে আপডেট হবে না।',
-      moreApps: 'TaiOne-এর অন্যান্য অ্যাপ দেখুন ↗'
+      moreApps: 'TaiOne-এর অন্যান্য অ্যাপ দেখুন ↗',
+      seatYou: 'আপনি', seatPlayer: 'খেলোয়াড়', seatAi: 'AI', seatSelfFmt: '{name} ({you})'
     }),
     id: mkLocale({
       appTitle: 'Blackjack', dealerLabel: 'Bandar', hit: 'Ambil', stand: 'Berhenti',
@@ -795,7 +810,8 @@
       download: 'Unduh HTML luring',
       downloadHelp: 'Simpan satu berkas HTML (Ctrl+S / ⌘S) untuk bermain luring.',
       fixedVersion: 'Salinan HTML luring tetap — tidak otomatis diperbarui saat daring.',
-      moreApps: 'Jelajahi aplikasi TaiOne lainnya ↗'
+      moreApps: 'Jelajahi aplikasi TaiOne lainnya ↗',
+      seatYou: 'Anda', seatPlayer: 'Pemain', seatAi: 'AI', seatSelfFmt: '{name} ({you})'
     }),
     vi: mkLocale({
       appTitle: 'Blackjack (Xì Dách)', dealerLabel: 'Nhà cái', hit: 'Rút bài', stand: 'Dừng',
@@ -808,7 +824,8 @@
       download: 'Tải HTML ngoại tuyến',
       downloadHelp: 'Lưu một tệp HTML duy nhất (Ctrl+S / ⌘S) để chơi ngoại tuyến.',
       fixedVersion: 'Bản sao HTML ngoại tuyến cố định — không tự cập nhật ngay cả khi trực tuyến.',
-      moreApps: 'Khám phá ứng dụng khác của TaiOne ↗'
+      moreApps: 'Khám phá ứng dụng khác của TaiOne ↗',
+      seatYou: 'Bạn', seatPlayer: 'Người chơi', seatAi: 'AI', seatSelfFmt: '{name} ({you})'
     }),
     th: mkLocale({
       appTitle: 'แบล็คแจ็ค', dealerLabel: 'เจ้ามือ', hit: 'จั่ว', stand: 'อยู่',
@@ -821,7 +838,8 @@
       download: 'ดาวน์โหลด HTML ออฟไลน์',
       downloadHelp: 'บันทึกไฟล์ HTML เดียว (Ctrl+S / ⌘S) เพื่อเล่นแบบออฟไลน์ได้',
       fixedVersion: 'สำเนา HTML ออฟไลน์แบบคงที่ — จะไม่อัปเดตอัตโนมัติแม้ออนไลน์',
-      moreApps: 'สำรวจแอปอื่นของ TaiOne ↗'
+      moreApps: 'สำรวจแอปอื่นของ TaiOne ↗',
+      seatYou: 'คุณ', seatPlayer: 'ผู้เล่น', seatAi: 'AI', seatSelfFmt: '{name} ({you})'
     })
   };
 
