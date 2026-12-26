@@ -131,13 +131,15 @@ try {
     undoText: document.getElementById('undoBtn')?.textContent,
     fwdText: document.getElementById('redoBtn')?.textContent,
     moreAppsHref: document.getElementById('moreAppsLink')?.getAttribute('href'),
-    trackerCols: document.querySelectorAll('#rankGrid .rk-col').length
+    trackerCols: document.querySelectorAll('#rankGrid .rk-col').length,
+    levelHiddenOnSolo: document.getElementById('levelSelect')?.hidden === true
   })`);
   assert.equal(dInfo.lang, 'zh-TW');
   assert.match(dInfo.version, /^v\d{3,} by TaiOne$/);
   assert.equal(dInfo.overflow, false, 'Desktop horizontal overflow!');
   assert.equal(dInfo.hasSide, true);
   assert.equal(dInfo.mobileTabsHidden, true);
+  assert.equal(dInfo.levelHiddenOnSolo, true, 'levelSelect must hide on 1-seat solo table');
   assert.equal(dInfo.dealerSvgs, 2, 'Dealer must show 2 SVG cards (1 up + 1 hole back)');
   assert.equal(dInfo.seatSvgs, 2, 'Hero seat must show 2 SVG cards');
   assert.equal(dInfo.trackerCols, 13, 'Tracker must display all 13 A-K rank columns');
@@ -166,10 +168,22 @@ try {
   assert.equal(qrCheck.ok, true, 'QR <svg> must render visibly');
   await desk.client.eval(`document.getElementById('shareDialog').close()`);
 
-  // Surrender -> Undo -> Forward symmetry
+  // Surrender -> Undo -> Forward symmetry + Post-round Review & Bet Adjustment (zero deadlock)
   await desk.client.eval(`document.getElementById('surrenderBtn').click()`);
   await wait(200);
   assert.equal(await desk.client.eval(`window.BlackjackApp.getState().phase`), 'resolved');
+  await desk.client.eval(`document.getElementById('resultReplayBtn').click()`);
+  await wait(120);
+  const reviewCheck = await desk.client.eval(`(() => {
+    const betHidden = document.getElementById('betControls').hidden;
+    const before = window.BlackjackApp.getState().pendingBet;
+    document.querySelector('.chip-btn[data-chip="25"]').click();
+    const after = window.BlackjackApp.getState().pendingBet;
+    return { betHidden, before, after, dealDisabled: document.getElementById('dealBtn').disabled };
+  })()`);
+  assert.equal(reviewCheck.betHidden, false, 'Post-round betControls must stay visible after Review');
+  assert.equal(reviewCheck.dealDisabled, false, 'Next Round button must stay enabled after Review');
+  assert.equal(reviewCheck.after, reviewCheck.before + 25, 'Chip adjustment must work in resolved phase');
   await desk.client.eval(`document.getElementById('undoBtn').click()`);
   await wait(150);
   assert.equal(await desk.client.eval(`window.BlackjackApp.getState().phase`), 'playing');
@@ -204,6 +218,8 @@ try {
   await wait(200);
   const mOv0 = await mob.client.eval(`document.documentElement.scrollWidth - window.innerWidth`);
   assert.ok(mOv0 <= 0, `Mobile table overflow: ${mOv0}px`);
+  const mobToolVisible = await mob.client.eval(`getComputedStyle(document.getElementById('mobileToolStrip')).display !== 'none'`);
+  assert.equal(mobToolVisible, true, 'Mobile quick toolbar (Mode/Undo/Eval) must be visible on Table tab');
   const mobTabsCount = await mob.client.eval(`document.querySelectorAll('.mobile-tabs .tab-btn').length`);
   assert.equal(mobTabsCount, 4, 'Mobile must have 4 bottom tabs (Table/Tracker/Record/Eval)');
   for (const tabId of ['tabTracker', 'tabRecord', 'tabEval', 'tabTable']) {

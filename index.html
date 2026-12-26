@@ -36,7 +36,7 @@
       <div class="brand-row">
         <h1 id="appTitle" class="app-title" data-text="appTitle">Blackjack</h1>
         <span id="modeBadge" class="mode-badge" data-text="modeSolo">Solo vs AI</span>
-        <span id="version" class="version-tag" dir="ltr">v001 by TaiOne</span>
+        <span id="version" class="version-tag" dir="ltr">v002 by TaiOne</span>
       </div>
       <div class="top-controls">
         <select id="levelSelect" class="ctrl-select level-select" aria-label="AI Difficulty"></select>
@@ -50,6 +50,15 @@
         <button id="help" type="button" class="icon-btn" aria-label="Help" aria-haspopup="dialog" title="Help">?</button>
       </div>
     </header>
+
+    <!-- Mobile Quick Toolbar (<= 959px, always accessible on Table tab) -->
+    <div id="mobileToolStrip" class="mobile-tool-strip" role="toolbar" aria-label="Quick controls">
+      <button id="mUndoBtn" type="button" class="tool-btn" data-text="undo">↶ Undo</button>
+      <button id="mRedoBtn" type="button" class="tool-btn" data-text="forward">↷ Forward</button>
+      <button id="mEvalBtn" type="button" class="tool-btn eval-btn" aria-pressed="false" data-text="evalBtn">◎ Eval</button>
+      <button id="mNewRoundBtn" type="button" class="tool-btn" data-text="newRound">↺ New</button>
+      <button id="mModeBtn" type="button" class="tool-btn" aria-haspopup="dialog" data-text="modeMenu">☰ Mode</button>
+    </div>
 
     <!-- Main Dual-Pane Workspace (Desktop single-page; Mobile 4-tab full-viewport) -->
     <main class="workspace" data-tab="table">
@@ -67,7 +76,6 @@
               <span id="countMiniBadge" class="count-mini-badge" dir="ltr" hidden></span>
               <span id="cryptoBadge" class="crypto-badge" hidden></span>
               <span id="hostAiBadge" class="host-ai-badge" hidden></span>
-              <span id="casualBadge" class="casual-badge" data-text="casualNotice">Virtual chips only</span>
             </div>
           </div>
 
@@ -77,7 +85,6 @@
             <div id="dealerZone" class="dealer-zone">
               <div class="dealer-head">
                 <span class="dealer-title" data-text="dealerLabel">Dealer</span>
-                <span id="dealerRulePill" class="dealer-rule-pill" dir="ltr">S17</span>
                 <span id="dealerTotalPill" class="total-pill" dir="ltr">—</span>
               </div>
               <div id="dealerCards" class="cards-row dealer-cards" role="group" aria-label="Dealer cards"></div>
@@ -109,8 +116,9 @@
               <button id="rebuyBtn" type="button" class="mini-btn rebuy-btn" hidden data-text="rebuyBtn">Free Rebuy</button>
             </div>
 
-            <!-- Betting Phase Strip -->
+            <!-- Betting / Post-Round Next-Bet Strip -->
             <div id="betControls" class="bet-controls" hidden>
+              <div id="betSeatTabs" class="bet-seat-tabs" hidden></div>
               <div class="chip-rack">
                 <button type="button" class="chip-btn" data-chip="10">+10</button>
                 <button type="button" class="chip-btn" data-chip="25">+25</button>
@@ -437,21 +445,6 @@
       <button id="close" type="button" class="icon-btn dialog-close" data-close="helpDialog" aria-label="Close">×</button>
     </div>
     <div class="dialog-scroll help-body">
-      <section class="help-pref">
-        <h3 data-text="appearance">Appearance</h3>
-        <div class="rules-grid">
-          <label class="field-check"><span data-text="feltTheme">Table felt</span>
-            <select id="helpFeltSelect" class="ctrl-select">
-              <option value="pine" data-text="feltPine">Pine Green</option>
-              <option value="linen" data-text="feltLinen">Warm Linen</option>
-              <option value="navy" data-text="feltNavy">Deep Navy</option>
-              <option value="dark" data-text="feltDark">Low-Glare Dark</option>
-            </select>
-          </label>
-          <label class="switch-row"><input id="helpFourColor" type="checkbox"><span data-text="fourColor">4-Color suits (colorblind-friendly)</span></label>
-        </div>
-      </section>
-
       <div class="help-sections">
         <p data-text="helpPlay"></p>
         <p data-text="helpVariants"></p>

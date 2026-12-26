@@ -45,10 +45,12 @@
     fourColor: Boolean(saved.fourColor),
     aiLevel: Math.max(1, Math.min(6, Number(saved.aiLevel) || 5)),
     mode: 'solo', // 'solo' | 'local' | 'p2p' | 'spectate' | 'puzzle'
+    pendingMode: 'solo',
     evalOn: false,
     assistPolicy: 'all', // 'off' | 'all' | 'seat0'
     activeTab: 'table',
     sideTab: 'tracker',
+    betSeatIdx: 0,
     rules: Core.normalizeRules(saved.rules || Core.DEFAULT_RULES),
     seatsConfig: Array.isArray(saved.seatsConfig) ? saved.seatsConfig : [
       { isHuman: true, aiLevel: 5 },
@@ -68,10 +70,14 @@
     isHost: false,
     mySeat: 0,
     p2pPeers: [],
+    p2pSeatByPeer: new Map(),
+    p2pDisconnected: new Map(),
+    p2pRemoteCanUndo: false,
     p2pSession: null,
     p2pLastProof: null,
     toastTimer: null,
-    pendingUndoReq: null
+    pendingUndoReq: null,
+    pendingUndoPeer: null
   };
 
   function el(id) { return document.getElementById(id); }
@@ -194,14 +200,10 @@
 
   function applyAppearance() {
     document.documentElement.dataset.felt = appState.felt;
-    for (const id of ['feltSelect', 'helpFeltSelect']) {
-      const node = el(id);
-      if (node) node.value = appState.felt;
-    }
-    for (const id of ['fourColorToggle', 'helpFourColor']) {
-      const node = el(id);
-      if (node) node.checked = appState.fourColor;
-    }
+    const feltSel = el('feltSelect');
+    if (feltSel) feltSel.value = appState.felt;
+    const fcToggle = el('fourColorToggle');
+    if (fcToggle) fcToggle.checked = appState.fourColor;
   }
 
   function populateSelectors() {
@@ -346,6 +348,9 @@
         appState.p2pLastProof = proof;
         const v = MP.verifyProofBundle(proof);
         g.cryptoVerified = v.ok;
+        if (appState.transport && appState.isHost) {
+          appState.transport.broadcast({ type: 'bjk_proof', roundNo: g.roundNo, proof });
+        }
       }
     }
     broadcastP2PState();
@@ -402,11 +407,34 @@
 
   function handleUndoClick() {
     const g = appState.game;
-    if (!g || !Core.canUndo(g)) return;
+    if (!g) return;
+    if (appState.mode === 'p2p') {
+      const canRemote = appState.isHost ? Core.canUndo(g) : appState.p2pRemoteCanUndo;
+      if (!canRemote || !appState.transport) return;
+      const humanPeers = appState.p2pPeers.filter(p => p.role === 'player');
+      if (appState.isHost && humanPeers.length === 0) {
+        // Host playing alone with AI teammates — instant unconditional undo
+        cancelAiTimer();
+        Core.undo(g);
+        appState.resultDismissedRound = -1;
+        broadcastP2PState();
+        renderAll();
+        return;
+      }
+      if (appState.isHost) {
+        appState.transport.sendTo(humanPeers[0].peerId, { type: 'bjk_undo_req', seat: appState.mySeat });
+      } else {
+        appState.transport.sendTo(appState.transport.hostPeerId, { type: 'bjk_undo_req', seat: appState.mySeat });
+      }
+      showToast(t('undoRequestTitle') + '…');
+      return;
+    }
+    if (!Core.canUndo(g)) return;
     if (isMultiplayer()) {
       const requester = g.players[g.activeSeat] || g.players[0];
       el('undoReqDesc').textContent = t('undoRequestDesc', { name: seatDisplayName(requester) });
       appState.pendingUndoReq = 'local';
+      appState.pendingUndoPeer = null;
       el('undoReqDialog').showModal();
       return;
     }
@@ -436,9 +464,15 @@
       try { appState.transport.close(); } catch { /* ignore */ }
       appState.transport = null;
     }
+    for (const entry of appState.p2pDisconnected.values()) {
+      if (entry && entry.timer) clearTimeout(entry.timer);
+    }
+    appState.p2pDisconnected.clear();
+    appState.p2pSeatByPeer.clear();
     appState.roomCode = '';
     appState.isHost = false;
     appState.p2pPeers = [];
+    appState.p2pRemoteCanUndo = false;
     appState.p2pSession = null;
     appState.p2pLastProof = null;
   }
@@ -463,6 +497,7 @@
       activeSeat: vs.activeSeat,
       activeHand: vs.activeHand,
       players: vs.players,
+      canUndo: Core.canUndo(g),
       cryptoVerified: g.cryptoVerified,
       roomCode: appState.roomCode
     };
@@ -477,8 +512,9 @@
   function dealP2PMentalPokerRound(bets) {
     const g = appState.game;
     if (!g || !MP) return;
-    const pids = ['host', 'peer-1'];
-    const deckSize = Math.min(312, g.rules.decks * 52);
+    const pids = ['host', ...appState.p2pPeers.filter(p => p.role === 'player').map(p => p.peerId)];
+    if (pids.length < 2) pids.push('peer-1');
+    const deckSize = g.rules.decks * 52;
     const sess = MP.runFullProtocol(pids, { deckSize, handSize: 0 });
     appState.p2pSession = sess;
     const proof = sess.buildProofBundle();
@@ -500,6 +536,9 @@
     });
     appState.p2pLastProof = proof;
     broadcastP2PState();
+    if (appState.transport && appState.isHost) {
+      appState.transport.broadcast({ type: 'bjk_proof', roundNo: g.roundNo, proof });
+    }
     renderAll();
     scheduleAiTurn();
   }
@@ -543,36 +582,110 @@
           showToast(role === 'spectator' ? t('roomSpectate', { code: roomCode }) : t('roomJoined', { code: roomCode }));
         }
       },
-      onPeerJoin(peerId, peerRole) {
+      onPeerJoin(peerId, peerRole, joinMsg) {
         if (!isHost) return;
+        appState.p2pPeers = appState.p2pPeers.filter(p => p.peerId !== peerId);
         appState.p2pPeers.push({ peerId, role: peerRole });
-        if (peerRole === 'player' && appState.game && appState.game.players[1]) {
-          appState.game.players[1].isHuman = true;
+        if (peerRole === 'player' && appState.game) {
+          const token = joinMsg && joinMsg.reconnectToken ? String(joinMsg.reconnectToken) : '';
+          let assignedSeat = -1;
+          if (token && appState.p2pDisconnected.has(token)) {
+            const savedEntry = appState.p2pDisconnected.get(token);
+            if (savedEntry.timer) clearTimeout(savedEntry.timer);
+            appState.p2pDisconnected.delete(token);
+            assignedSeat = savedEntry.seat;
+          } else {
+            const taken = new Set(Array.from(appState.p2pSeatByPeer.values(), v => v.seat));
+            for (const entry of appState.p2pDisconnected.values()) taken.add(entry.seat);
+            for (let s = 1; s < appState.game.players.length; s++) {
+              if (!taken.has(s)) { assignedSeat = s; break; }
+            }
+          }
+          if (assignedSeat > 0 && appState.game.players[assignedSeat]) {
+            appState.game.players[assignedSeat].isHuman = true;
+            appState.p2pSeatByPeer.set(peerId, { seat: assignedSeat, reconnectToken: token });
+            tr.sendTo(peerId, { type: 'bjk_seat_assign', seat: assignedSeat });
+          }
         }
         broadcastP2PState();
+        if (appState.p2pLastProof) {
+          tr.sendTo(peerId, { type: 'bjk_proof', roundNo: appState.game ? appState.game.roundNo : 0, proof: appState.p2pLastProof });
+        }
         updateP2PRoomUI('peer_joined');
         renderAll();
       },
       onPeerLeave(peerId, reason) {
         if (!isHost) return;
         appState.p2pPeers = appState.p2pPeers.filter(p => p.peerId !== peerId);
-        if (reason === 'voluntary' && appState.game && appState.game.players[1]) {
-          appState.game.players[1].isHuman = false;
-          scheduleAiTurn();
+        const seatInfo = appState.p2pSeatByPeer.get(peerId);
+        appState.p2pSeatByPeer.delete(peerId);
+        if (seatInfo && appState.game && appState.game.players[seatInfo.seat]) {
+          if (reason === 'voluntary') {
+            appState.game.players[seatInfo.seat].isHuman = false;
+            scheduleAiTurn();
+          } else {
+            // 90-second reconnect window before AI takeover
+            const token = seatInfo.reconnectToken || peerId;
+            const seatIdx = seatInfo.seat;
+            const timer = setTimeout(() => {
+              appState.p2pDisconnected.delete(token);
+              if (appState.game && appState.game.players[seatIdx]) {
+                appState.game.players[seatIdx].isHuman = false;
+                scheduleAiTurn();
+                broadcastP2PState();
+                renderAll();
+              }
+            }, P2P.RECONNECT_WINDOW_MS || 90000);
+            appState.p2pDisconnected.set(token, { seat: seatIdx, timer });
+          }
         }
         broadcastP2PState();
         updateP2PRoomUI('peer_left');
       },
-      onMessage(msg) {
+      onMessage(msg, fromPeer) {
         if (isHost && msg.type === 'bjk_action') {
           if (appState.game && appState.game.activeSeat === msg.seat) {
             performAction(msg.action, false);
+          }
+        } else if (isHost && msg.type === 'bjk_set_bet') {
+          if (appState.game && Core.setBet(appState.game, msg.seat, msg.amount)) {
+            broadcastP2PState();
+            renderAll();
           }
         } else if (isHost && msg.type === 'bjk_handover_keys') {
           if (appState.game && appState.game.players[msg.seat]) {
             appState.game.players[msg.seat].isHuman = false;
             scheduleAiTurn();
             broadcastP2PState();
+          }
+        } else if (msg.type === 'bjk_undo_req') {
+          const g = appState.game;
+          const requester = (g && g.players[msg.seat]) ? seatDisplayName(g.players[msg.seat]) : (t('seatPlayer') + ' ' + ((msg.seat || 0) + 1));
+          el('undoReqDesc').textContent = t('undoRequestDesc', { name: requester });
+          appState.pendingUndoReq = 'p2p';
+          appState.pendingUndoPeer = fromPeer;
+          el('undoReqDialog').showModal();
+        } else if (msg.type === 'bjk_undo_resp') {
+          if (msg.accepted) {
+            if (isHost && appState.game && Core.canUndo(appState.game)) {
+              cancelAiTimer();
+              Core.undo(appState.game);
+              appState.resultDismissedRound = -1;
+              broadcastP2PState();
+              renderAll();
+            }
+          } else {
+            showToast(t('decline'));
+          }
+        } else if (!isHost && msg.type === 'bjk_seat_assign' && Number.isInteger(msg.seat)) {
+          appState.mySeat = msg.seat;
+          renderAll();
+        } else if (!isHost && msg.type === 'bjk_proof' && msg.proof && MP) {
+          const v = MP.verifyProofBundle(msg.proof);
+          appState.p2pLastProof = msg.proof;
+          if (appState.game) {
+            appState.game.cryptoVerified = v.ok;
+            renderAll();
           }
         } else if (!isHost && msg.type === 'bjk_state' && msg.state) {
           applyRemoteState(msg.state);
@@ -601,6 +714,7 @@
     g.activeSeat = rs.activeSeat;
     g.activeHand = rs.activeHand;
     g.cryptoVerified = rs.cryptoVerified;
+    appState.p2pRemoteCanUndo = Boolean(rs.canUndo);
     g.players = rs.players.map(p => Object.assign({}, p, {
       hands: (p.hands || []).map(h => Object.assign({}, h, { cards: (h.cards || []).slice() }))
     }));
@@ -642,7 +756,11 @@
     el('ruleTag').textContent = Core.rulesSummaryTag(g.rules);
     el('roundTag').textContent = '#' + g.roundNo;
     el('shoeBadge').textContent = vs.shoeStats.remainingCards + '/' + vs.shoeStats.totalCards;
-    el('dealerRulePill').textContent = g.rules.dealerHitsSoft17 ? 'H17' : 'S17';
+
+    // Hide AI level selector on 1-seat solo tables where no AI teammate sits at the table
+    const hasAiSeat = g.players.some(p => !p.isHuman);
+    const lvSel = el('levelSelect');
+    if (lvSel) lvSel.hidden = !hasAiSeat;
 
     const cBadge = el('cryptoBadge');
     if (cBadge) {
@@ -652,8 +770,7 @@
     }
     const hBadge = el('hostAiBadge');
     if (hBadge) {
-      const hasAi = g.players.some(p => !p.isHuman);
-      hBadge.hidden = !(appState.mode === 'p2p' && hasAi);
+      hBadge.hidden = !(appState.mode === 'p2p' && hasAiSeat);
       hBadge.textContent = t('hostAiNotice');
     }
 
@@ -683,10 +800,15 @@
     renderResultOverlay(g);
     maybeShowCurtain();
 
-    // Sync Toolbar buttons
-    el('undoBtn').disabled = !Core.canUndo(g) || appState.mode === 'spectate' || (appState.mode === 'p2p' && !appState.isHost);
-    el('redoBtn').disabled = !Core.canRedo(g) || appState.mode === 'spectate' || (appState.mode === 'p2p' && !appState.isHost);
+    // Sync Toolbar buttons (Desktop side-toolbar + Mobile quick strip)
+    const undoDisabled = appState.mode === 'spectate' || (appState.mode === 'p2p' && !appState.isHost ? !appState.p2pRemoteCanUndo : !Core.canUndo(g));
+    const redoDisabled = !Core.canRedo(g) || appState.mode === 'spectate' || (appState.mode === 'p2p' && !appState.isHost);
+    el('undoBtn').disabled = undoDisabled;
+    el('redoBtn').disabled = redoDisabled;
     el('evalToggleBtn').setAttribute('aria-pressed', String(appState.evalOn));
+    if (el('mUndoBtn')) el('mUndoBtn').disabled = undoDisabled;
+    if (el('mRedoBtn')) el('mRedoBtn').disabled = redoDisabled;
+    if (el('mEvalBtn')) el('mEvalBtn').setAttribute('aria-pressed', String(appState.evalOn));
     const pill = el('evalStatusTag');
     pill.textContent = appState.evalOn ? t('evalOn') : t('evalOff');
     pill.classList.toggle('on', appState.evalOn);
@@ -839,18 +961,54 @@
       (appState.mode !== 'p2p' || vs.activeSeat === appState.mySeat) &&
       activeSeat && activeSeat.isHuman;
 
-    betBox.hidden = vs.phase !== 'betting';
+    const showBetStrip = vs.phase === 'betting' || vs.phase === 'resolved';
+    betBox.hidden = !showBetStrip;
     insBox.hidden = vs.phase !== 'insurance';
-    playBox.hidden = vs.phase === 'betting' || vs.phase === 'insurance';
+    playBox.hidden = vs.phase !== 'playing';
+
+    if (showBetStrip) {
+      // Determine which human seat is adjusting bet (Pass & Play multi-seat, P2P guest, or seat 0)
+      const humanSeats = vs.players.filter(p => p.isHuman);
+      const seatTabs = el('betSeatTabs');
+      if (appState.mode === 'p2p' && !appState.isHost) {
+        appState.betSeatIdx = appState.mySeat;
+      } else if (appState.mode !== 'local' || humanSeats.length < 2) {
+        appState.betSeatIdx = 0;
+      } else if (!vs.players[appState.betSeatIdx] || !vs.players[appState.betSeatIdx].isHuman) {
+        appState.betSeatIdx = humanSeats[0].index;
+      }
+      if (seatTabs) {
+        if (appState.mode === 'local' && humanSeats.length >= 2) {
+          seatTabs.hidden = false;
+          seatTabs.replaceChildren();
+          for (const hs of humanSeats) {
+            const pillBtn = document.createElement('button');
+            pillBtn.type = 'button';
+            pillBtn.className = 'bet-seat-pill' + (hs.index === appState.betSeatIdx ? ' active' : '');
+            pillBtn.textContent = seatDisplayName(hs) + ' (' + hs.pendingBet + ')';
+            pillBtn.onclick = () => { appState.betSeatIdx = hs.index; renderAll(); };
+            seatTabs.appendChild(pillBtn);
+          }
+        } else {
+          seatTabs.hidden = true;
+        }
+      }
+      const betSeat = vs.players[appState.betSeatIdx] || hero;
+      const bi = el('betInput');
+      if (bi && betSeat) {
+        bi.min = String(vs.rules.minBet);
+        bi.max = String(Math.min(vs.rules.maxBet, Math.max(vs.rules.minBet, betSeat.chips)));
+        bi.value = String(betSeat.pendingBet);
+      }
+      const dealBtn = el('dealBtn');
+      if (dealBtn) {
+        dealBtn.textContent = vs.phase === 'resolved' ? t('nextRound') : t('dealBtn');
+        dealBtn.disabled = appState.mode === 'spectate' || (appState.mode === 'p2p' && !appState.isHost);
+      }
+    }
 
     if (vs.phase === 'betting') {
       banner.textContent = t('statusBetting');
-      const bi = el('betInput');
-      if (bi && hero) {
-        bi.min = String(vs.rules.minBet);
-        bi.max = String(Math.min(vs.rules.maxBet, Math.max(vs.rules.minBet, hero.chips)));
-        bi.value = String(hero.pendingBet);
-      }
     } else if (vs.phase === 'insurance') {
       banner.textContent = t('statusInsurance', { name: seatDisplayName(activeSeat) });
       const activeH = activeSeat && activeSeat.hands[0];
@@ -1195,10 +1353,24 @@
     el('rCharlie').checked = appState.rules.fiveCardCharlie;
     el('rResplitAces').checked = appState.rules.resplitAces;
     el('assistPolicySelect').value = appState.assistPolicy;
+    appState.pendingMode = (appState.mode === 'puzzle' || appState.mode === 'spectate') ? 'solo' : appState.mode;
     for (const btn of document.querySelectorAll('#modeSegRow .seg-btn')) {
-      btn.classList.toggle('active', btn.dataset.mode === (appState.mode === 'puzzle' ? 'solo' : appState.mode));
+      btn.classList.toggle('active', btn.dataset.mode === appState.pendingMode);
     }
-    el('p2pLobbyBox').hidden = appState.mode !== 'p2p' && appState.mode !== 'spectate';
+    for (const btn of document.querySelectorAll('#presetSegRow .seg-btn')) {
+      const p = Core.RULE_PRESETS[btn.dataset.preset];
+      const matches = Boolean(p &&
+        p.decks === appState.rules.decks &&
+        p.dealerHitsSoft17 === appState.rules.dealerHitsSoft17 &&
+        p.bjPayout === appState.rules.bjPayout &&
+        p.das === appState.rules.das &&
+        p.surrender === appState.rules.surrender &&
+        p.insurance === appState.rules.insurance &&
+        p.fiveCardCharlie === appState.rules.fiveCardCharlie &&
+        p.resplitAces === appState.rules.resplitAces);
+      btn.classList.toggle('active', matches);
+    }
+    el('p2pLobbyBox').hidden = appState.pendingMode !== 'p2p';
     renderSeatConfigRows();
     updateP2PRoomUI(appState.roomCode ? 'ready' : '');
   }
@@ -1355,27 +1527,43 @@
     el('insYesBtn').onclick = () => performAction('insurance');
     el('insNoBtn').onclick = () => performAction('no_insurance');
 
-    // Chip rack & Deal
+    // Chip rack & Deal (works in both betting and resolved phases; supports multi-seat Pass & Play and P2P Guest)
+    function updateSeatBet(amount) {
+      const g = appState.game;
+      if (!g || (g.phase !== 'betting' && g.phase !== 'resolved')) return;
+      if (appState.mode === 'spectate') return;
+      const seatIdx = appState.mode === 'p2p' ? appState.mySeat : appState.betSeatIdx;
+      if (appState.mode === 'p2p' && !appState.isHost) {
+        if (appState.transport) {
+          appState.transport.sendTo(appState.transport.hostPeerId, { type: 'bjk_set_bet', seat: seatIdx, amount: Number(amount) });
+        }
+        return;
+      }
+      if (Core.setBet(g, seatIdx, amount)) {
+        broadcastP2PState();
+        renderAll();
+      }
+    }
     for (const btn of document.querySelectorAll('.chip-btn[data-chip]')) {
       btn.onclick = () => {
         const g = appState.game;
-        if (!g || g.phase !== 'betting') return;
+        if (!g || (g.phase !== 'betting' && g.phase !== 'resolved')) return;
+        const seatIdx = appState.mode === 'p2p' ? appState.mySeat : appState.betSeatIdx;
+        const seat = g.players[seatIdx] || g.players[0];
         const delta = Number(btn.dataset.chip) || 10;
-        Core.setBet(g, 0, g.players[0].pendingBet + delta);
-        renderAll();
+        updateSeatBet(seat.pendingBet + delta);
       };
     }
     el('chipMaxBtn').onclick = () => {
       const g = appState.game;
-      if (g && g.phase === 'betting') { Core.setBet(g, 0, g.rules.maxBet); renderAll(); }
+      if (g) updateSeatBet(g.rules.maxBet);
     };
     el('chipClearBtn').onclick = () => {
       const g = appState.game;
-      if (g && g.phase === 'betting') { Core.setBet(g, 0, g.rules.minBet); renderAll(); }
+      if (g) updateSeatBet(g.rules.minBet);
     };
     el('betInput').onchange = e => {
-      const g = appState.game;
-      if (g && g.phase === 'betting') { Core.setBet(g, 0, e.target.value); renderAll(); }
+      updateSeatBet(e.target.value);
     };
     el('dealBtn').onclick = dealNextHand;
     el('rebuyBtn').onclick = () => {
@@ -1395,28 +1583,58 @@
     el('undoAcceptBtn').onclick = () => {
       el('undoReqDialog').close();
       const g = appState.game;
-      if (g && Core.canUndo(g)) { Core.undo(g); appState.resultDismissedRound = -1; renderAll(); }
-    };
-    el('undoDeclineBtn').onclick = () => el('undoReqDialog').close();
-
-    el('evalToggleBtn').onclick = () => {
-      appState.evalOn = !appState.evalOn;
-      renderAll();
-    };
-    el('newRoundBtn').onclick = () => {
-      if (appState.mode === 'puzzle') startNewGame({ mode: 'solo', autoDeal: true });
-      else if (appState.game && appState.game.phase === 'resolved') dealNextHand();
-      else {
-        const g = appState.game;
-        if (g) {
-          g.phase = 'betting';
-          g.dealer = { cards: [], holeHidden: true, result: null };
-          g.players.forEach(p => { p.hands = []; });
+      if (appState.pendingUndoReq === 'p2p') {
+        if (appState.isHost && g && Core.canUndo(g)) {
+          cancelAiTimer();
+          Core.undo(g);
           appState.resultDismissedRound = -1;
+          broadcastP2PState();
           renderAll();
         }
+        if (appState.transport && appState.pendingUndoPeer) {
+          appState.transport.sendTo(appState.pendingUndoPeer, { type: 'bjk_undo_resp', accepted: true });
+        }
+      } else if (g && Core.canUndo(g)) {
+        Core.undo(g);
+        appState.resultDismissedRound = -1;
+        renderAll();
       }
+      appState.pendingUndoReq = null;
+      appState.pendingUndoPeer = null;
     };
+    el('undoDeclineBtn').onclick = () => {
+      el('undoReqDialog').close();
+      if (appState.pendingUndoReq === 'p2p' && appState.transport && appState.pendingUndoPeer) {
+        appState.transport.sendTo(appState.pendingUndoPeer, { type: 'bjk_undo_resp', accepted: false });
+      }
+      appState.pendingUndoReq = null;
+      appState.pendingUndoPeer = null;
+    };
+
+    function toggleEval() {
+      appState.evalOn = !appState.evalOn;
+      renderAll();
+    }
+    function handleNewRoundClick() {
+      if (appState.mode === 'puzzle') {
+        startNewGame({ mode: 'solo', autoDeal: true });
+      } else if (appState.game && appState.game.phase === 'resolved') {
+        dealNextHand();
+      } else if (appState.game && (appState.game.phase === 'playing' || appState.game.phase === 'insurance')) {
+        cancelAiTimer();
+        Core.abortRound(appState.game);
+        appState.resultDismissedRound = -1;
+        broadcastP2PState();
+        renderAll();
+      }
+    }
+    el('evalToggleBtn').onclick = toggleEval;
+    el('newRoundBtn').onclick = handleNewRoundClick;
+    if (el('mUndoBtn')) el('mUndoBtn').onclick = handleUndoClick;
+    if (el('mRedoBtn')) el('mRedoBtn').onclick = handleRedoClick;
+    if (el('mEvalBtn')) el('mEvalBtn').onclick = toggleEval;
+    if (el('mNewRoundBtn')) el('mNewRoundBtn').onclick = handleNewRoundClick;
+    if (el('mModeBtn')) el('mModeBtn').onclick = () => { syncModeDialogFromRules(); el('modeDialog').showModal(); };
     el('resetScoreBtn').onclick = () => {
       if (isMultiplayer()) appState.multiScores = { hands: 0, wins: 0, losses: 0, pushes: 0, bjs: 0, net: 0 };
       else appState.soloScores = { hands: 0, wins: 0, losses: 0, pushes: 0, bjs: 0, net: 0 };
@@ -1446,12 +1664,11 @@
     }
 
     // Mode dialog controls
-    let pendingMode = appState.mode;
     for (const btn of document.querySelectorAll('#modeSegRow .seg-btn')) {
       btn.onclick = () => {
-        pendingMode = btn.dataset.mode;
+        appState.pendingMode = btn.dataset.mode;
         for (const b of document.querySelectorAll('#modeSegRow .seg-btn')) b.classList.toggle('active', b === btn);
-        el('p2pLobbyBox').hidden = pendingMode !== 'p2p';
+        el('p2pLobbyBox').hidden = appState.pendingMode !== 'p2p';
       };
     }
     el('rPlayerCount').onchange = renderSeatConfigRows;
@@ -1489,9 +1706,16 @@
       appState.rules = newRules;
       persistPrefs();
       el('modeDialog').close();
-      if (pendingMode !== 'p2p') {
+      if (appState.pendingMode !== 'p2p') {
         closeP2P();
-        startNewGame({ mode: pendingMode, rules: newRules, autoDeal: true });
+        startNewGame({ mode: appState.pendingMode, rules: newRules, autoDeal: true });
+      } else if (!appState.roomCode) {
+        const code = el('joinRoomInput').value.trim();
+        if (code.length >= 4) {
+          startP2P({ isHost: false, role: 'player', roomCode: code, transportMode: el('p2pTransportSelect').value });
+        } else {
+          startP2P({ isHost: true, role: 'player', transportMode: el('p2pTransportSelect').value });
+        }
       } else {
         renderAll();
       }
@@ -1499,16 +1723,19 @@
 
     // P2P Lobby buttons
     el('createRoomBtn').onclick = () => {
+      el('modeDialog').close();
       startP2P({ isHost: true, role: 'player', transportMode: el('p2pTransportSelect').value });
     };
     el('joinRoomBtn').onclick = () => {
       const code = el('joinRoomInput').value;
       if (!code.trim()) return;
+      el('modeDialog').close();
       startP2P({ isHost: false, role: 'player', roomCode: code, transportMode: el('p2pTransportSelect').value });
     };
     el('spectateBtn').onclick = () => {
       const code = el('joinRoomInput').value;
       if (!code.trim()) return;
+      el('modeDialog').close();
       startP2P({ isHost: false, role: 'spectator', roomCode: code, transportMode: el('p2pTransportSelect').value });
     };
     el('leaveToAiBtn').onclick = () => {
@@ -1562,21 +1789,36 @@
     };
 
     // Appearance sync
-    for (const id of ['feltSelect', 'helpFeltSelect']) {
-      el(id).onchange = e => { appState.felt = e.target.value; applyAppearance(); persistPrefs(); };
-    }
-    for (const id of ['fourColorToggle', 'helpFourColor']) {
-      el(id).onchange = e => { appState.fourColor = e.target.checked; applyAppearance(); persistPrefs(); renderAll(); };
-    }
+    const feltSel = el('feltSelect');
+    if (feltSel) feltSel.onchange = e => { appState.felt = e.target.value; applyAppearance(); persistPrefs(); };
+    const fcToggle = el('fourColorToggle');
+    if (fcToggle) fcToggle.onchange = e => { appState.fourColor = e.target.checked; applyAppearance(); persistPrefs(); renderAll(); };
 
     // Fatal Error Escape Hatch (uses location.replace, never reload!)
     el('fatalResetBtn').onclick = () => { safeRemoveStorage(); location.replace(location.href); };
     el('fatalReloadBtn').onclick = () => { location.replace(location.href); };
 
-    // Keyboard shortcuts (? Help, Esc close dialog)
+    // Keyboard shortcuts (H/S/D/P/R play, Enter/Space deal/next, Z undo, Y forward, E eval, ? help)
     document.addEventListener('keydown', e => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
-      if (e.key === '?' && !el('helpDialog').open) el('helpDialog').showModal();
+      if (e.key === '?' && !el('helpDialog').open) { el('helpDialog').showModal(); return; }
+      if (document.querySelector('dialog[open]')) return;
+      const curtain = el('passCurtain');
+      if (curtain && !curtain.hidden) return;
+      const k = e.key.toLowerCase();
+      if (k === 'h' && !el('hitBtn').disabled && !el('playControls').hidden) { e.preventDefault(); performAction('hit'); }
+      else if (k === 's' && !el('standBtn').disabled && !el('playControls').hidden) { e.preventDefault(); performAction('stand'); }
+      else if (k === 'd' && !el('doubleBtn').disabled && !el('playControls').hidden) { e.preventDefault(); performAction('double'); }
+      else if (k === 'p' && !el('splitBtn').disabled && !el('playControls').hidden) { e.preventDefault(); performAction('split'); }
+      else if (k === 'r' && !el('surrenderBtn').disabled && !el('playControls').hidden) { e.preventDefault(); performAction('surrender'); }
+      else if ((e.key === 'Enter' || e.key === ' ') && appState.game && (appState.game.phase === 'betting' || appState.game.phase === 'resolved') && !el('dealBtn').disabled) {
+        e.preventDefault();
+        dealNextHand();
+      }
+      else if (k === 'z' && !el('undoBtn').disabled) { e.preventDefault(); handleUndoClick(); }
+      else if (k === 'y' && !el('redoBtn').disabled) { e.preventDefault(); handleRedoClick(); }
+      else if (k === 'e') { e.preventDefault(); toggleEval(); }
     });
   }
 

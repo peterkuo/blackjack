@@ -108,7 +108,26 @@ for (const pz of Core.PUZZLES) {
   assert.ok(vs0.players[1].hands[0].cards.every(c => c === null));
 }
 
-// 7. No -0 anywhere in core math helpers
+// 7. abortRound refunds all chips cleanly & setBet works in resolved phase
+{
+  const g = Core.createGame({ rules: { decks: 6, das: true, insurance: true }, seed: 101 });
+  const startChips = g.players[0].chips;
+  Core.dealRound(g, { bets: [100], autoRebuy: true });
+  if (g.phase === 'playing' || g.phase === 'insurance') {
+    assert.equal(Core.abortRound(g), true);
+    assert.equal(g.phase, 'betting');
+    assert.equal(g.players[0].chips, startChips, 'abortRound must refund 100% of round bets');
+  }
+  Core.dealRound(g, { bets: [50], autoRebuy: true });
+  while (g.phase !== 'resolved') {
+    const legal = Core.getLegalActions(g);
+    Core.applyAction(g, legal.includes('stand') ? 'stand' : legal[0]);
+  }
+  assert.equal(Core.setBet(g, 0, 125), true, 'setBet must be allowed in resolved phase for next-round adjustment');
+  assert.equal(g.players[0].pendingBet, 125);
+}
+
+// 8. No -0 anywhere in core math helpers
 assert.equal(Object.is(Core.normZero(-0), -0), false);
 assert.equal(Object.is(Core.roundChips(-0), -0), false);
-console.log(`PASS properties: shoe-conservation=5-decks, undo-redo-symmetry=OK, terminal-lock=OK, zero-peek=${zeroPeekChecks}, record-roundtrip=10-puzzles, anti-peek=OK`);
+console.log(`PASS properties: shoe-conservation=5-decks, undo-redo-symmetry=OK, terminal-lock=OK, zero-peek=${zeroPeekChecks}, record-roundtrip=10-puzzles, anti-peek=OK, abort-refund=OK`);

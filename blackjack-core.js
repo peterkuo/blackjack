@@ -528,12 +528,37 @@
   }
 
   function setBet(state, seatIdx, amount) {
-    if (state.phase !== 'betting') return false;
+    if (state.phase !== 'betting' && state.phase !== 'resolved') return false;
     const seat = state.players[seatIdx];
     if (!seat) return false;
     const clamped = Math.max(state.rules.minBet, Math.min(state.rules.maxBet, Math.min(seat.chips, Math.round(Number(amount) || state.rules.minBet))));
     if (seat.chips < state.rules.minBet) return false;
     seat.pendingBet = roundChips(clamped);
+    return true;
+  }
+
+  function abortRound(state, opts) {
+    const o = opts || {};
+    if (state.phase !== 'playing' && state.phase !== 'insurance') return false;
+    if (!o.skipUndo) pushUndo(state, false);
+    for (let i = 0; i < state.players.length; i++) {
+      const p = state.players[i];
+      if (typeof p.roundStartChips === 'number') {
+        p.chips = roundChips(p.roundStartChips);
+      } else {
+        const refund = p.hands.reduce((acc, h) => acc + (h.surrendered ? roundChips(h.bet / 2) : (h.bet || 0)), 0) + (p.insuranceBet || 0);
+        p.chips = roundChips(p.chips + refund);
+      }
+      p.hands = [];
+      p.insuranceBet = 0;
+      p.insuranceDecided = false;
+      p.insuranceNet = 0;
+      p.roundNet = 0;
+    }
+    state.phase = 'betting';
+    state.dealer = { cards: [], holeHidden: true, result: null };
+    state.activeSeat = 0;
+    state.activeHand = 0;
     return true;
   }
 
@@ -1213,6 +1238,7 @@
     redo,
     freeRebuy,
     setBet,
+    abortRound,
     dealRound,
     getLegalActions,
     applyAction,

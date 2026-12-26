@@ -10,7 +10,7 @@
 ## 檔案分工、資料保存、版本與快取機制
 - 共用四件套：`qr.js`、`poker-cards.js`、`mental-poker.js`、`p2p-net.js`（前綴 `taione-bjk-`）。
 - 遊戲核心與 UI：`blackjack-core.js`、`blackjack-ai.js`、`app.js`、`locales.js`、`style.css`、`index.html`。
-- 基礎設施：`version.js`（`v001`）、`sw.js`、`site.js`（GoatCounter `/blackjack/`）、`download.js`、`versions.js`、`offline.html`。
+- 基礎設施：`version.js`（`v002`）、`sw.js`、`site.js`（GoatCounter `/blackjack/`）、`download.js`、`versions.js`、`offline.html`。
 - 資料保存：瀏覽器儲存鍵 `blackjack:state:v1`（`schemaVersion: 1`，`try/catch` 安全包裝，單／多人累計戰績分離保存）。
 
 ## 單檔離線版產生與驗收、授權和素材來源
@@ -50,6 +50,11 @@ node tools/test-e2e-edge.mjs
     ```
 
 ## 已測項目與結果、實機待測項目
-- 全部 6 道品質驗收與 `verify.mjs` 16/16 **PASS**（詳見 `AUDIT_REPORT.md`）。
-- 本機 E2E 涵蓋：桌機 `1280×800` 雙欄 0px 溢出、手機 `390×844` 4 分頁 0px 溢出、QR `<svg>` `176×176`、`◎ 評估` 精確 EV、Undo/前進、`#ioDialog` 匯出與貼上還原、同機防偷窺遮罩、雙分頁 P2P + SRA 驗牌通過、`file://` `offline.html` 啟動正常、0 Errors。
+- **v002（2026-12-26，依 `docs/REVIEW.md` Top 3 與關鍵 Bug 修繕）**：
+  - 修復 `#newRoundBtn` 進行中重開吞籌碼漏洞（於 `blackjack-core.js` 新增 `abortRound()` 全額退還下注與保險金）。
+  - 打通局間下注流與復盤死鎖：`resolved` 階段於 `.action-deck` 直接顯示籌碼調節列＋單鍵「下一局」（同步支援 Pass & Play 多席選座下注與 P2P Guest 下注同步），並將 `#roundResult` 改為不遮擋莊閒牌面的精簡中央橫幅。
+  - 打通手機主畫面操作：新增 `<= 959px` 專屬頂部快捷列（`↶ 悔棋`／`↷ 前進`／`◎ 評估`／`↺ 新一局`／`☰ 模式`），補齊觸控熱區 `≥ 44×44px` 並改為兩排防誤觸按鈕網格（`投降` 獨立分隔）。
+  - 首屏 80/20 減法與鍵盤流：1 席單人桌自動隱藏無效的 `#levelSelect`、移除重複的 `#dealerRulePill` 與 `？說明` 內重複外觀設定，新增桌機快捷鍵（`H/S/D/P/R/Enter/Space/Z/Y/E/?`）。
+  - P2P／SRA 誠實化與補齊：移除 8 副牌 `312` 張截斷、將 SRA 證明 `bjk_proof` 廣播交由 Guest 端獨立 `verifyProofBundle` 驗牌、支援 2–4 席自動配座、接通 90 秒斷線重連窗口與跨端悔棋同意請求，並修復 `#modeDialog` 的 `pendingMode` 閉包、規則預設亮起同步與建房自動收合。
+  - 驗證結果：`verify.mjs` 16/16、`test-differential.mjs`、`test-properties.mjs`、`test-mutation.mjs` 12/12、`test-crypto-p2p.mjs`、`test-e2e-edge.mjs`（含桌機／手機 0px 溢出與新增回歸斷言）、`stability-lint.mjs`（0 error / 0 warn）、`stability-smoke.mjs`（5/5 gates）全數 **PASS**。
 - 待實機人工驗證：iPhone Safari / Android Chrome 主畫面安裝與頂端安全區清晰度、跨 NAT 公網 WebRTC 連線。
