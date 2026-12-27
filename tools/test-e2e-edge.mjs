@@ -100,6 +100,7 @@ async function openTab(targetUrl) {
   await c.ready;
   await c.send('Runtime.enable');
   await c.send('Page.enable');
+  try { await c.send('Browser.setDownloadBehavior', { behavior: 'deny' }); } catch {}
   return { client: c, id: info.id };
 }
 
@@ -348,6 +349,37 @@ try {
   assert.equal(p2pG.room, 'BJ99');
   assert.equal(p2pH.cryptoVerified, true, 'Host P2P round must pass SRA proof verification');
   assert.equal(p2pG.cryptoVerified, true, 'Guest P2P state must reflect SRA verified status');
+
+  // ---- 3b. R163 shell swatches + dark tokens + Online Lobby + resizer + R168/R154 ----
+  const r163 = await desk.client.eval(`(() => {
+    const sw = document.querySelector('#helpShellSwatches .shell-swatch[data-swatch="pineDark"]');
+    if (!sw) return { ok: false, reason: 'missing swatch' };
+    sw.click();
+    const tone = document.documentElement.dataset.themeTone;
+    const shell = document.documentElement.dataset.shell;
+    const evalBg = getComputedStyle(document.querySelector('#paneSide .side-card')).backgroundColor;
+    document.querySelector('#helpShellSwatches .shell-swatch[data-swatch="warm"]').click();
+    const resizer = document.getElementById('paneResizer');
+    resizer.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    const resizedW = Math.round(document.getElementById('paneSide').getBoundingClientRect().width);
+    resizer.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    return {
+      ok: true, tone, shell, evalBg, resizedW,
+      lobbyTitle: document.querySelector('#p2pLobbyBox .p2p-lobby-title')?.textContent || '',
+      langInHelp: Boolean(document.querySelector('#helpDialog #language')),
+      firstDialog: document.querySelector('dialog')?.id || '',
+      toastDisplay: getComputedStyle(document.getElementById('appToast')).display
+    };
+  })()`);
+  assert.equal(r163.ok, true, r163.reason);
+  assert.equal(r163.tone, 'dark');
+  assert.equal(r163.shell, 'pineDark');
+  assert.notEqual(r163.evalBg, 'rgb(251, 249, 244)');
+  assert.ok(r163.resizedW >= 344, 'Sidebar resizer must widen panel, got ' + r163.resizedW);
+  assert.ok(r163.lobbyTitle.length > 0, 'Online Lobby title must exist');
+  assert.equal(r163.langInHelp, true, '#language must be inside #helpDialog');
+  assert.equal(r163.firstDialog, 'helpDialog', 'First <dialog> must be #helpDialog');
+  assert.equal(r163.toastDisplay, 'none', '#appToast must default to display:none');
 
   // ---- 4. Standalone offline.html (file://) smoke ----
   const offlineUrl = 'file:///' + join(rootDir, 'offline.html').replaceAll('\\', '/');

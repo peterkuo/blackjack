@@ -79,4 +79,5 @@ node tools/test-e2e-edge.mjs
   - 消滅偽按鈕與補齊結算關閉鍵：`#evalStatusTag` 由 `<span>` 改為可點擊切換的 `<button aria-pressed>`（同步切換評估開關與文字／UI）；`#roundResult` 補上右上角低調 `×` 關閉鈕（`#resultCloseBtn`，支援 RTL 鏡像與手機 `44×44px` 觸控尺寸）方便關閉檢視殘餘牌面。
   - `.pcard-svg` 設 `pointer-events: none` 防裝飾牌圖攔截點擊。
   - 驗證結果：`node tools/offline.mjs`、`verify.mjs` 16/16、`stability-lint.mjs`（0 error / 0 warn）、`test-e2e-edge.mjs`（含桌機 1280×800 左側頂對齊與放大牌面、4 席標籤一致性、`#evalStatusTag` 點擊切換、`#resultCloseBtn` 關閉與 hit-test、桌機按鈕無遮擋、`de`/`ar` 0px 溢出、手機 390×844 0px 溢出、P2P 雙分頁 SRA 與 `offline.html` `file://`）全數 **PASS**。
+- **Wave 2 撲克家族對齊（2026-12-27，`v004`）**：`R163` 綠絨桌校準護眼配色（6 色票＋自訂調色盤＋深色面板／評估／結算／警示 token 化、持久化、18 語系）、`☰ 模式`「連線大廳」標題與去工程腔文案、`#language` 移入 `？`（R100）、`#helpDialog` 移至首個 `<dialog>`（R168）、桌機可拖拉側欄 `#paneResizer` 與 `@container sidepane` 元件同步放大、`R105`/`R154`（`[hidden]` 限 `@media screen`、`#appToast` 預設 `display:none` 錨定頂部安全區）與 `t()` 安全 fallback（R095）。
 - 待實機人工驗證：iPhone Safari / Android Chrome 主畫面安裝與頂端安全區清晰度、跨 NAT 公網 WebRTC 連線。
