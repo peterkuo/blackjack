@@ -588,7 +588,8 @@
     const epoch = g.controllerEpoch || 0;
     const expectedSeq = g.seq || 0;
     const roundNo = g.roundNo;
-    appState.aiTimer = setTimeout(() => {
+    const timer = appState.aiTimer = setTimeout(() => {
+      if (appState.aiTimer !== timer || appState.game !== g || appState.mode === 'spectate' || (appState.mode === 'p2p' && !appState.isHost)) return;
       appState.aiTimer = null;
       const cur = appState.game;
       if (!cur || (cur.phase !== 'playing' && cur.phase !== 'insurance')) return;
@@ -669,6 +670,7 @@
   }
 
   function closeP2P() {
+    cancelAiTimer();
     if (appState.transport) {
       try { appState.transport.close(); } catch { /* ignore */ }
       appState.transport = null;
