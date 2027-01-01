@@ -42,6 +42,7 @@
     langPref: saved.langPref || 'auto',
     lang: 'en',
     felt: saved.felt || 'pine',
+    aiSpeed: ['slow', 'normal', 'fast'].includes(saved.aiSpeed) ? saved.aiSpeed : 'normal',
     shellTheme: typeof saved.shellTheme === 'string' ? saved.shellTheme : 'warm',
     shellCustomColor: /^#[0-9a-f]{6}$/i.test(String(saved.shellCustomColor || '')) ? saved.shellCustomColor : '#e6dfd3',
     sideW: Number.isFinite(Number(saved.sideW)) && Number(saved.sideW) >= 300 ? Math.round(Number(saved.sideW)) : null,
@@ -138,6 +139,7 @@
     safeWriteStorage({
       langPref: appState.langPref,
       felt: appState.felt,
+      aiSpeed: appState.aiSpeed || 'normal',
       shellTheme: appState.shellTheme,
       shellCustomColor: appState.shellCustomColor,
       sideW: appState.sideW,
@@ -378,6 +380,8 @@
     if (feltSel) feltSel.value = appState.felt;
     const fcToggle = el('fourColorToggle');
     if (fcToggle) fcToggle.checked = appState.fourColor;
+    const spEl = el('helpAiSpeedSelect');
+    if (spEl) spEl.value = appState.aiSpeed || 'normal';
     applyShellTheme();
   }
 
@@ -456,12 +460,34 @@
     scheduleAiTurn();
   }
 
+  // One in-memory ledger per table. Snapshots never enter saved preferences.
+  const soloOutcomes = new WeakMap();
+
+  function rewindSoloOutcome(g) {
+    const rounds = soloOutcomes.get(g);
+    if (!rounds || appState.mode !== 'solo') return;
+    const last = g.roundNo - (g.phase === 'resolved' ? 0 : 1);
+    for (const [round, before] of [...rounds].reverse()) {
+      if (round <= last) break;
+      Object.assign(appState.soloScores, before);
+      rounds.delete(round);
+    }
+    persistPrefs();
+  }
+
   function recordPersistentOutcome() {
     const g = appState.game;
     if (!g || g.phase !== 'resolved' || appState.mode === 'puzzle') return;
     const p0 = g.players[0];
     if (!p0) return;
     const bucket = isMultiplayer() ? appState.multiScores : appState.soloScores;
+    if (appState.mode === 'solo') {
+      if (!soloOutcomes.has(g)) soloOutcomes.set(g, new Map());
+      const rounds = soloOutcomes.get(g);
+      if (rounds.has(g.roundNo)) return;
+      rounds.set(g.roundNo, { ...bucket });
+      if (rounds.size > 121) rounds.delete(rounds.keys().next().value);
+    }
     for (const h of p0.hands) {
       bucket.hands++;
       if (h.net > 0) bucket.wins++;
@@ -577,8 +603,30 @@
     scheduleAiTurn();
   }
 
+  const AI_SPEED_MS = { slow: 1400, normal: 900, fast: 450 };
+  function currentAiDelay() { return AI_SPEED_MS[appState.aiSpeed] || AI_SPEED_MS.normal; }
+  function setAiWaitingFlag(waiting) {
+    const felt = document.querySelector('.table-felt');
+    if (!felt) return;
+    if (waiting) felt.dataset.aiWaiting = '1';
+    else delete felt.dataset.aiWaiting;
+  }
+  function flushPendingPacing() {
+    if (appState.aiTimer && appState.aiPendingRun) {
+      const fn = appState.aiPendingRun;
+      cancelAiTimer();
+      appState.aiPendingRun = null;
+      setAiWaitingFlag(false);
+      fn();
+      return true;
+    }
+    return false;
+  }
+
   function scheduleAiTurn() {
     cancelAiTimer();
+    appState.aiPendingRun = null;
+    setAiWaitingFlag(false);
     const g = appState.game;
     if (!g || appState.mode === 'spectate') return;
     if (appState.mode === 'p2p' && !appState.isHost) return;
@@ -588,9 +636,11 @@
     const epoch = g.controllerEpoch || 0;
     const expectedSeq = g.seq || 0;
     const roundNo = g.roundNo;
-    const timer = appState.aiTimer = setTimeout(() => {
-      if (appState.aiTimer !== timer || appState.game !== g || appState.mode === 'spectate' || (appState.mode === 'p2p' && !appState.isHost)) return;
+    const runMove = () => {
       appState.aiTimer = null;
+      appState.aiPendingRun = null;
+      setAiWaitingFlag(false);
+      if (appState.game !== g || appState.mode === 'spectate' || (appState.mode === 'p2p' && !appState.isHost)) return;
       const cur = appState.game;
       if (!cur || (cur.phase !== 'playing' && cur.phase !== 'insurance')) return;
       if ((cur.controllerEpoch || 0) !== epoch || (cur.seq || 0) !== expectedSeq || cur.roundNo !== roundNo) return;
@@ -599,7 +649,13 @@
       const vs = Core.getVisibleState(cur, s.index);
       const act = AI.chooseAction(vs, s.aiLevel);
       if (act) performAction(act, true);
-    }, 260);
+    };
+    appState.aiPendingRun = runMove;
+    setAiWaitingFlag(true);
+    const timer = appState.aiTimer = setTimeout(() => {
+      if (appState.aiTimer !== timer) return;
+      runMove();
+    }, currentAiDelay());
   }
 
   function handleUndoClick() {
@@ -641,6 +697,7 @@
     while (Core.canUndo(g) && (g.phase === 'playing' || g.phase === 'insurance') && g.players[g.activeSeat] && !g.players[g.activeSeat].isHuman) {
       Core.undo(g);
     }
+    rewindSoloOutcome(g);
     appState.resultDismissedRound = -1;
     renderAll();
   }
@@ -651,6 +708,7 @@
     if (!g || !Core.canRedo(g)) return;
     cancelAiTimer();
     Core.redo(g);
+    if (appState.mode === 'solo') recordPersistentOutcome();
     appState.resultDismissedRound = -1;
     broadcastP2PState();
     renderAll();
@@ -1900,6 +1958,7 @@
     if (el('mNewRoundBtn')) el('mNewRoundBtn').onclick = handleNewRoundClick;
     if (el('mModeBtn')) el('mModeBtn').onclick = () => { syncModeDialogFromRules(); el('modeDialog').showModal(); };
     el('resetScoreBtn').onclick = () => {
+      soloOutcomes.delete(appState.game);
       if (isMultiplayer()) appState.multiScores = { hands: 0, wins: 0, losses: 0, pushes: 0, bjs: 0, net: 0 };
       else appState.soloScores = { hands: 0, wins: 0, losses: 0, pushes: 0, bjs: 0, net: 0 };
       if (appState.game) {
@@ -2055,6 +2114,15 @@
     // Appearance sync
     const feltSel = el('feltSelect');
     if (feltSel) feltSel.onchange = e => { appState.felt = e.target.value; applyAppearance(); persistPrefs(); };
+    const spEl = el('helpAiSpeedSelect');
+    if (spEl) spEl.onchange = e => { appState.aiSpeed = e.target.value; persistPrefs(); };
+    const feltArea = document.querySelector('.table-felt');
+    if (feltArea) {
+      feltArea.addEventListener('click', e => {
+        if (e.target.closest('button, a, select, input, .player-hand, .round-result')) return;
+        flushPendingPacing();
+      });
+    }
     const fcToggle = el('fourColorToggle');
     if (fcToggle) fcToggle.onchange = e => { appState.fourColor = e.target.checked; applyAppearance(); persistPrefs(); renderAll(); };
     document.querySelectorAll('#helpShellSwatches .shell-swatch').forEach(btn => {

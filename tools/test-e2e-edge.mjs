@@ -151,7 +151,7 @@ try {
       seatSvgs: document.querySelectorAll('#seatsArc svg.pcard-svg').length,
       undoText: document.getElementById('undoBtn')?.textContent,
       fwdText: document.getElementById('redoBtn')?.textContent,
-      moreAppsHref: document.getElementById('moreAppsLink')?.getAttribute('href'),
+      moreAppsHref: document.getElementById('moreApps')?.getAttribute('href'),
       trackerCols: document.querySelectorAll('#rankGrid .rk-col').length,
       levelHiddenOnSolo: document.getElementById('levelSelect')?.hidden === true,
       evalPillTag: evalPill?.tagName,
